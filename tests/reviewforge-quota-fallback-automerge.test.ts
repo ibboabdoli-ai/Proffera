@@ -24,21 +24,21 @@ describe('ReviewForge CodeRabbit-quota fallback merge safety', () => {
     expect(script).toContain('reviewforge-fallback-approval:$head_sha');
     expect(script).toContain('.commit_id == $sha');
     expect(script).toContain('.state == "CHANGES_REQUESTED"');
-    expect(script).toContain('0 actionable finding(s).');
+    expect(script).toContain('actionable finding');
     expect(script).toContain('Full review coverage:');
     expect(script).toContain('.submitted_at // ""');
   });
 
   it('never treats a CodeRabbit timeout alone as ReviewForge quota permission', () => {
-    expect(script).toContain('reviewforge_quota_count');
+    expect(script).toContain('reviewforge_quota_time');
     expect(script).toContain('Review rate limited');
-    expect(script).toContain('reviewforge_quota_count" -gt 0');
+    expect(script).toContain('-n "$reviewforge_quota_time"');
     expect(script).toContain('fallback_eligible" = "true"');
     expect(script).toContain('coderabbit_request_time');
   });
 
   it('fails closed on silence, skipped review, timeout and clean Codex without full quota-only proof', () => {
-    const start = script.indexOf('reviewforge_quota_count=');
+    const start = script.indexOf('reviewforge_quota_time=');
     const end = script.indexOf('checks_json=', start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
@@ -148,8 +148,8 @@ const quotaText = (sha: string, outcome = 'Action not completed', message = 'Rev
 const quotaComment = (body: string, author = 'coderabbitai[bot]', createdAt = '2026-11-20T14:01:00Z') =>
   ({ user: { login: author }, created_at: createdAt, body });
 
-function realQuotaSelectorCount(comments: Array<ReturnType<typeof quotaComment>>): number {
-  const matched = script.match(/reviewforge_quota_count="\$\(jq -r --arg sha "\$head_sha" --arg request_time "\$coderabbit_request_time" '([\s\S]*?)' <<< "\$comments_json"\)"/);
+function realQuotaSelectorTime(comments: Array<ReturnType<typeof quotaComment>>): string {
+  const matched = script.match(/reviewforge_quota_time="\$\(jq -r --arg sha "\$head_sha" --arg request_time "\$coderabbit_request_time" '([\s\S]*?)' <<< "\$comments_json"\)"/);
   expect(matched).not.toBeNull();
   const result = spawnSync('jq', [
     '-r', '--arg', 'sha', quotaHead,
@@ -158,29 +158,29 @@ function realQuotaSelectorCount(comments: Array<ReturnType<typeof quotaComment>>
   ], { encoding: 'utf8', input: JSON.stringify(comments) });
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(0);
-  return Number(result.stdout.trim());
+  return result.stdout.trim();
 }
 
 describe('exact-HEAD CodeRabbit quota provenance (offline, no paid calls)', () => {
   it('reproduces and blocks a delayed authentic old-HEAD quota reply after the current request', () => {
-    expect(realQuotaSelectorCount([quotaComment(quotaText(previousHead))])).toBe(0);
+    expect(realQuotaSelectorTime([quotaComment(quotaText(previousHead))])).toBe('');
   });
   it('rejects a real-world CodeRabbit rate-limit format with no SHA correlation', () => {
-    expect(realQuotaSelectorCount([quotaComment([invocation, '<details>', '<summary>Action not completed</summary>', 'Review rate limited.', 'Your included review limit is currently reached.', '</details>'].join('\n'))])).toBe(0);
+    expect(realQuotaSelectorTime([quotaComment([invocation, '<details>', '<summary>Action not completed</summary>', 'Review rate limited.', 'Your included review limit is currently reached.', '</details>'].join('\n'))])).toBe('');
   });
   it('allows only a synthetic correctly bound bot reply when all evidence matches', () => {
-    expect(realQuotaSelectorCount([quotaComment(quotaText(quotaHead))])).toBe(1);
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead))])).toBe('2026-11-20T14:01:00Z');
   });
   it('rejects an untrusted actor or a response predating the current request', () => {
-    expect(realQuotaSelectorCount([quotaComment(quotaText(quotaHead), 'attacker[bot]')])).toBe(0);
-    expect(realQuotaSelectorCount([quotaComment(quotaText(quotaHead), 'coderabbitai[bot]', '2026-11-20T13:59:00Z')])).toBe(0);
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead), 'attacker[bot]')])).toBe('');
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead), 'coderabbitai[bot]', '2026-11-20T13:59:00Z')])).toBe('');
   });
   it('rejects a completed review even if quota is mentioned', () => {
-    expect(realQuotaSelectorCount([quotaComment(quotaText(quotaHead, 'Action performed', 'Review rate limited.'))])).toBe(0);
-    expect(realQuotaSelectorCount([quotaComment(quotaText(quotaHead, 'Action not completed', 'Included review limit reached.'))])).toBe(0);
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead, 'Action performed', 'Review rate limited.'))])).toBe('');
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead, 'Action not completed', 'Included review limit reached.'))])).toBe('');
   });
   it('rejects mismatched or uncorrelated quota evidence mixed with unrelated comments', () => {
-    expect(realQuotaSelectorCount([quotaComment(quotaText(previousHead)), quotaComment('Review rate limited.')])).toBe(0);
+    expect(realQuotaSelectorTime([quotaComment(quotaText(previousHead)), quotaComment('Review rate limited.')])).toBe('');
   });
 });
 
@@ -190,6 +190,7 @@ describe('exact-HEAD CodeRabbit quota provenance (offline, no paid calls)', () =
 const decisionHead = 'a'.repeat(40);
 const decisionMarker = '<!-- reviewforge-fallback-approval:' + decisionHead + ' -->';
 const decisionRequested = '2026-11-21T12:00:00Z';
+const decisionQuota = '2026-11-21T12:00:30Z';
 type BotReview = {
   id: number;
   user: {login: string};
@@ -204,12 +205,13 @@ const botReview = (id: number, state: string, options: Partial<BotReview> = {}):
   commit_id: decisionHead,
   state,
   submitted_at: `2026-11-21T12:${String(id).padStart(2, '0')}:00Z`,
-  body: decisionMarker + String.fromCharCode(10) + 'Full review coverage: 2 eligible file(s); 0 actionable finding(s).',
+  body: decisionMarker + '\nFull review coverage: 2 eligible file(s).\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.',
   ...options,
 });
 function actualReviewForgeApprovalCount(
   selector: 'reviewforge_approval_count' | 'final_bot_approvals',
   reviews: BotReview[],
+  quotaTime = decisionQuota,
 ): number {
   const source = selector === 'reviewforge_approval_count' ? 'reviewforge_fallback_reviews' : 'final_bot_reviews';
   const begin = script.indexOf(selector + '="$(jq -r');
@@ -225,6 +227,7 @@ function actualReviewForgeApprovalCount(
     '--arg', 'marker', decisionMarker,
     '--arg', 'requested', decisionRequested,
     '--arg', 'request_time', decisionRequested,
+    '--arg', 'quota_time', quotaTime,
     expression,
   ], {encoding: 'utf8', input: JSON.stringify(reviews)});
   expect(run.error).toBeUndefined();
@@ -236,6 +239,15 @@ describe.each(['reviewforge_approval_count', 'final_bot_approvals'] as const)(
   'latest exact-HEAD ReviewForge decision at %s', (selector) => {
     it('accepts a clean bot approval when no later blocking review exists', () => {
       expect(actualReviewForgeApprovalCount(selector, [botReview(1, 'APPROVED')])).toBe(1);
+    });
+    it('requires the approval to follow the matched quota event', () => {
+      const approval=botReview(5,'APPROVED');
+      expect(actualReviewForgeApprovalCount(selector,[approval],'2026-11-21T12:10:00Z')).toBe(0);
+      expect(actualReviewForgeApprovalCount(selector,[approval],'2026-11-21T12:04:00Z')).toBe(1);
+    });
+    it('rejects a nonzero findings count ending in zero', () => {
+      const body=decisionMarker+'\nFull review coverage: 2 eligible file(s).\n\n10 actionable finding(s). AI suggestions may contain mistakes; verify before merging.';
+      expect(actualReviewForgeApprovalCount(selector,[botReview(1,'APPROVED',{body})])).toBe(0);
     });
     it('revokes an older approval on a later same-SHA CHANGES_REQUESTED', () => {
       expect(actualReviewForgeApprovalCount(selector, [

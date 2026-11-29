@@ -468,7 +468,7 @@ jobs:
               # path deliberately fails closed until an independently verified
               # bot-emitted correlation format and noncritical E2E test are available.
               # Never infer quota from "included limit reached" after a completed review.
-              reviewforge_quota_count="$(jq -r --arg sha "$head_sha" --arg request_time "$coderabbit_request_time" '
+              reviewforge_quota_time="$(jq -r --arg sha "$head_sha" --arg request_time "$coderabbit_request_time" '
                 [
                   .[]
                   | select(.user.login == "coderabbitai[bot]")
@@ -480,25 +480,26 @@ jobs:
                       and ($body | test("(^|[\\r\\n])Review rate limited\\.($|[\\r\\n])"; "i"))
                       and ($body | test("(^|[\\r\\n])<!-- CodeRabbit quota exact-head: " + $sha + " -->($|[\\r\\n])"))
                     )
-                ] | length
+                  | .created_at
+                ] | sort | last // empty
               ' <<< "$comments_json")"
-              if [ "$reviewforge_quota_count" -gt 0 ] && [ "$fallback_eligible" = "true" ]; then
+              if [ -n "$reviewforge_quota_time" ] && [ "$fallback_eligible" = "true" ]; then
                 reviewforge_fallback_reviews="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
                 reviewforge_marker="<!-- reviewforge-fallback-approval:$head_sha -->"
-                reviewforge_approval_count="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg request_time "$coderabbit_request_time" '
+                reviewforge_approval_count="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg request_time "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" '
               [
                 .[]
                 | select(.user.login == "reviewforge-ibbo-dev[bot]")
                 | select(.commit_id == $sha)
                 | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
-                | select((.submitted_at // "") >= $request_time)
+                | select((.submitted_at // "") >= $request_time and (.submitted_at // "") >= $quota_time)
               ]
               | sort_by(.submitted_at // "", .id // 0)
               | (last // {})
               | if .state == "APPROVED"
                   and ((.body // "") | startswith($marker + "\n"))
                   and ((.body // "") | contains("Full review coverage:"))
-                  and ((.body // "") | contains("0 actionable finding(s)."))
+                  and ((.body // "") | test("(^|\\n)0 actionable finding\\(s\\)\\."))
                 then 1 else 0 end
             ' <<< "$reviewforge_fallback_reviews")"
                 reviewforge_inline_count="$(jq -r --arg sha "$head_sha" --arg request_time "$coderabbit_request_time" '
@@ -657,20 +658,20 @@ jobs:
             final_bot_reviews="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
             final_bot_inline="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')"
             reviewforge_marker="<!-- reviewforge-fallback-approval:$head_sha -->"
-            final_bot_approvals="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg requested "$coderabbit_request_time" '
+            final_bot_approvals="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg requested "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" '
               [
                 .[]
                 | select(.user.login == "reviewforge-ibbo-dev[bot]")
                 | select(.commit_id == $sha)
                 | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
-                | select((.submitted_at // "") >= $requested)
+                | select((.submitted_at // "") >= $requested and (.submitted_at // "") >= $quota_time)
               ]
               | sort_by(.submitted_at // "", .id // 0)
               | (last // {})
               | if .state == "APPROVED"
                   and ((.body // "") | startswith($marker + "\n"))
                   and ((.body // "") | contains("Full review coverage:"))
-                  and ((.body // "") | contains("0 actionable finding(s)."))
+                  and ((.body // "") | test("(^|\\n)0 actionable finding\\(s\\)\\."))
                 then 1 else 0 end
             ' <<< "$final_bot_reviews")"
             final_bot_findings="$(jq -r --arg sha "$head_sha" --arg requested "$coderabbit_request_time" '
