@@ -110,7 +110,7 @@ describe("exact-head Codex review receipt recognition (#961)", () => {
     expect(ci).toContain("select(.updated_at == .created_at)");
     expect(wakeup).toContain("Codex clean comment was edited after creation");
     expect(automerge).not.toContain("codex_clean_comment_count=");
-    expect(automerge).toContain("reviewforge_quota_count");
+    expect(automerge).toContain("reviewforge_quota_time");
     expect(automerge).toContain("timeout, skip, outage or clean Codex are not merge permission");
     expect(ci).toContain("if [ \"$codex_inline_count\" -gt 0 ]; then");
     expect(ci).toContain("CodeRabbit changes were recorded while Codex fallback was running");

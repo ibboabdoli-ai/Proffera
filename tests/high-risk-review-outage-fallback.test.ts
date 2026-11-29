@@ -50,7 +50,7 @@ describe("high-risk AI review outage fallback", () => {
   });
 
   it("requires exact-head quota and ReviewForge proof for automerge fallback", () => {
-    expect(automerge).toContain("reviewforge_quota_count");
+    expect(automerge).toContain("reviewforge_quota_time");
     expect(automerge).toContain("CodeRabbit quota exact-head:");
     expect(automerge).toContain("Review rate limited");
     expect(automerge).toContain('reviewforge_fallback_used" != "yes"');
