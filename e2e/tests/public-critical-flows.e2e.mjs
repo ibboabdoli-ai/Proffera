@@ -238,6 +238,14 @@ test.describe("public critical-flow smoke", () => {
     await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
   });
   test("keeps private quote data out of browser storage during locale change and reload", async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = Storage.prototype.setItem;
+      window.__quoteStorageWrites = [];
+      Storage.prototype.setItem = function (key, value) {
+        window.__quoteStorageWrites.push(`${key}=${value}`);
+        return original.call(this, key, value);
+      };
+    });
     await advanceQuoteToLocation(page, {
       path: "/fa-offert",
       nextLabel: "Fortsätt",
@@ -254,6 +262,10 @@ test.describe("public critical-flow smoke", () => {
     ]);
     await expect(page.getByLabel("Street address")).toHaveValue("Storgatan 99");
     await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
+    const storageWrites = await page.evaluate(() => window.__quoteStorageWrites.join("\n"));
+    for (const privateValue of ["Storgatan 99", "Södertälje", "151 40"]) {
+      expect(storageWrites).not.toContain(privateValue);
+    }
 
     await page.reload();
     await expect(page.getByText("Step 1 of 6")).toBeVisible();

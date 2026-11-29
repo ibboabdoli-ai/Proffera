@@ -231,4 +231,33 @@ describe("Quote-request language switch guard", () => {
 
     expect(findButton(tree, "Svenska").props.disabled).toBe(true);
   });
+
+  it("keeps the original draft when the target language is clicked before restoration", () => {
+    const source = LocalizedQuoteRequestForm({
+      locale: "sv",
+      alternateLocaleHref: "/en/quote?resume=1",
+      alternateLocaleLabel: "English",
+    });
+    (findButton(source, "English").props.onClick as () => void)();
+    expect(mocks.routerPush).toHaveBeenCalledOnce();
+
+    let restoreFrame: (() => void) | undefined;
+    Object.assign(window.location, { search: "?resume=1" });
+    Object.assign(window, {
+      requestAnimationFrame: (callback: () => void) => {
+        restoreFrame = callback;
+        return 2;
+      },
+    });
+    resetHooks();
+    const target = LocalizedQuoteRequestForm({
+      locale: "en",
+      alternateLocaleHref: "/fa-offert?resume=1",
+      alternateLocaleLabel: "Svenska",
+    });
+    expect(restoreFrame).toBeTypeOf("function");
+    (findButton(target, "Svenska").props.onClick as () => void)();
+    expect(mocks.routerPush).toHaveBeenCalledOnce();
+    expect(setItem).not.toHaveBeenCalled();
+  });
 });

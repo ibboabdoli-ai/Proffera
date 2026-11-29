@@ -189,6 +189,13 @@ export function LocalizedQuoteRequestForm({
 
   function switchLanguage() {
     if (!alternateLocaleHref || submissionInFlight.current) return;
+    // A second click before the target form restores its in-memory draft must
+    // not replace that draft with the target form's initial empty values.
+    if (
+      pendingLanguageDraft
+      && !restoredLanguageDraft
+      && new URLSearchParams(window.location.search).get("resume") === "1"
+    ) return;
 
     pendingLanguageDraft = { savedAt: Date.now(), data: { ...data }, smartAnswers: { ...smartAnswers }, step };
     router.push(alternateLocaleHref);
