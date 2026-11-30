@@ -238,11 +238,16 @@ test.describe("public critical-flow smoke", () => {
     await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
   });
   test("keeps private quote data out of browser storage during locale change and reload", async ({ page }) => {
+    // Keep the history in the test runner: a full document navigation would
+    // otherwise replace window.__quoteStorageWrites and hide earlier writes.
+    const storageWrites = [];
+    await page.exposeBinding("__recordQuoteStorageWrite", (_source, key, value) => {
+      storageWrites.push(`${key}=${value}`);
+    });
     await page.addInitScript(() => {
       const original = Storage.prototype.setItem;
-      window.__quoteStorageWrites = [];
       Storage.prototype.setItem = function (key, value) {
-        window.__quoteStorageWrites.push(`${key}=${value}`);
+        void window.__recordQuoteStorageWrite(String(key), String(value)).catch(() => undefined);
         return original.call(this, key, value);
       };
     });
@@ -255,6 +260,10 @@ test.describe("public critical-flow smoke", () => {
     await page.getByLabel("Gatuadress").fill("Storgatan 99");
     await page.getByLabel("Stad").fill("Södertälje");
     await page.getByLabel("Postnummer").fill("151 40");
+    await page.evaluate(() => {
+      window.sessionStorage.setItem("__quote_write_probe__", "before-switch");
+      window.sessionStorage.removeItem("__quote_write_probe__");
+    });
 
     await Promise.all([
       page.waitForURL((url) => url.pathname === "/en/get-quote" && url.search === "?resume=1"),
@@ -262,9 +271,11 @@ test.describe("public critical-flow smoke", () => {
     ]);
     await expect(page.getByLabel("Street address")).toHaveValue("Storgatan 99");
     await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
-    const storageWrites = await page.evaluate(() => window.__quoteStorageWrites.join("\n"));
+    await page.evaluate(() => window.__recordQuoteStorageWrite("__checkpoint__", ""));
+    expect(storageWrites).toContain("__quote_write_probe__=before-switch");
+    expect(storageWrites).toContain("__checkpoint__=");
     for (const privateValue of ["Storgatan 99", "Södertälje", "151 40"]) {
-      expect(storageWrites).not.toContain(privateValue);
+      expect(storageWrites.join("\n")).not.toContain(privateValue);
     }
 
     await page.reload();

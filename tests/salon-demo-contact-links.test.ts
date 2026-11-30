@@ -1,13 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { SalonDashboardDemo, safeEmailHref, safePhoneHref } from "@/components/salon/salon-dashboard-demo";
+import { readStoredSalonBookings } from "@/components/salon/booking-widget";
+import { SalonContactLinks, SalonDashboardDemo, safeEmailHref, safePhoneHref } from "@/components/salon/salon-dashboard-demo";
+
+function renderStoredContactLinks(phone: unknown, email: unknown) {
+  vi.stubGlobal("window", {
+    localStorage: { getItem: () => JSON.stringify([{ customerPhone: phone, customerEmail: email }]) },
+  });
+  try {
+    const [storedBooking] = readStoredSalonBookings();
+    return renderToStaticMarkup(createElement(SalonContactLinks, {
+      phone: storedBooking.customerPhone,
+      email: storedBooking.customerEmail,
+    }));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
 
 describe("salon demo customer contact links", () => {
   it("accepts dialable Swedish phone numbers and ordinary email addresses", () => {
     expect(safePhoneHref("+46 70-123 45 67")).toBe("tel:+46701234567");
     expect(safeEmailHref("test@example.se")).toBe("mailto:test@example.se");
+    const html = renderStoredContactLinks("+46 70-123 45 67", "test@example.se");
+    expect(html).toContain('href="tel:+46701234567"');
+    expect(html).toContain('href="mailto:test@example.se"');
   });
 
   it("never renders action links from malformed or untrusted contact values", () => {
@@ -16,6 +35,9 @@ describe("salon demo customer contact links", () => {
     expect(safeEmailHref("a@example.se?bcc=other@example.se")).toBeUndefined();
     expect(safeEmailHref("a\n@b.se")).toBeUndefined();
     expect(safeEmailHref("Demo e-post")).toBeUndefined();
+    const html = renderStoredContactLinks("javascript:alert(1)", "a@example.se?bcc=other@example.se");
+    expect(html).not.toMatch(/<a\b[^>]*>\s*Ring kund\s*<\/a>/i);
+    expect(html).not.toMatch(/<a\b[^>]*>\s*Mejla\s*<\/a>/i);
   });
 
   it("rejects missing or malformed contact fields from unvalidated localStorage", () => {
@@ -31,7 +53,7 @@ describe("salon demo customer contact links", () => {
 
   it("does not render contact action links for placeholder demo bookings", () => {
     const html = renderToStaticMarkup(createElement(SalonDashboardDemo));
-    expect(html).not.toContain('href="tel:Demo');
-    expect(html).not.toContain('href="mailto:Demo');
+    expect(html).not.toMatch(/<a\b[^>]*>\s*Ring kund\s*<\/a>/i);
+    expect(html).not.toMatch(/<a\b[^>]*>\s*Mejla\s*<\/a>/i);
   });
 });

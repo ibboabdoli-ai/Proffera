@@ -49,4 +49,26 @@ describe("public-business session key", () => {
     (link.props.onClick as () => void)();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("does not track when reading session storage fails", () => {
+    window.sessionStorage.getItem = vi.fn(() => { throw new Error("storage blocked"); });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(sessionKey()).toBe("");
+    const link = PublicBusinessTrackedLink({ workspaceId: "workspace-test", eventKey: "book_clicked", href: "#booking", children: "Book" });
+    (link.props.onClick as () => void)();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not track when writing session storage fails", () => {
+    window.sessionStorage.setItem = vi.fn(() => { throw new Error("storage blocked"); });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(sessionKey()).toBe("");
+    const link = PublicBusinessTrackedLink({ workspaceId: "workspace-test", eventKey: "book_clicked", href: "#booking", children: "Book" });
+    (link.props.onClick as () => void)();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

@@ -41,6 +41,18 @@ export function safeEmailHref(value: unknown): string | undefined {
   return `mailto:${encodeURIComponent(local)}@${domain}`;
 }
 
+export function SalonContactLinks({ phone, email }: { phone: unknown; email: unknown }) {
+  const phoneHref = safePhoneHref(phone);
+  const emailHref = safeEmailHref(email);
+
+  return (
+    <>
+      {phoneHref ? <a className="rounded-full border border-[#dfe5dd] bg-white px-4 py-2 text-xs font-bold text-[#344139]" href={phoneHref}>Ring kund</a> : null}
+      {emailHref ? <a className="rounded-full border border-[#dfe5dd] bg-white px-4 py-2 text-xs font-bold text-[#344139]" href={emailHref}>Mejla</a> : null}
+    </>
+  );
+}
+
 export function SalonDashboardDemo() {
   const [bookings, setBookings] = useState<SalonBooking[]>([]);
 
@@ -152,8 +164,7 @@ export function SalonDashboardDemo() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button className="rounded-full bg-[#17452f] px-4 py-2 text-xs font-bold text-white disabled:bg-[#9aa89f]" disabled={!booking.stored} onClick={() => updateBookingStatus(booking.id, "confirmed")} type="button">Godkänn</button>
                   <button className="rounded-full border border-[#dfe5dd] bg-white px-4 py-2 text-xs font-bold text-[#344139] disabled:text-[#9aa89f]" disabled={!booking.stored} onClick={() => updateBookingStatus(booking.id, "cancelled")} type="button">Avboka</button>
-                  {safePhoneHref(booking.phone) ? <a className="rounded-full border border-[#dfe5dd] bg-white px-4 py-2 text-xs font-bold text-[#344139]" href={safePhoneHref(booking.phone)}>Ring kund</a> : null}
-                  {safeEmailHref(booking.email) ? <a className="rounded-full border border-[#dfe5dd] bg-white px-4 py-2 text-xs font-bold text-[#344139]" href={safeEmailHref(booking.email)}>Mejla</a> : null}
+                  <SalonContactLinks phone={booking.phone} email={booking.email} />
                 </div>
               </article>
             ))}
