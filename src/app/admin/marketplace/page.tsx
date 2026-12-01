@@ -62,6 +62,7 @@ export default async function MarketplaceAdminPage({
   return (
     <main style={{ padding: 24, maxWidth: 1100, margin: "0 auto" }}>
       <h1>Marketplace – gästförfrågningar</h1>
+      {admin.role === "super_admin" ? <p><Link href="/admin/marketplace/pilot">Kontrollerat pilot: pausa, begränsa mottagare och avbryt</Link></p> : null}
       <p><Link href="/admin/matchning">Till verifierade workspace-matchningar</Link></p>
       <p>
         Matchningen prioriterar tjänst, verkligt avstånd när verifierade koordinater finns, bekräftat serviceområde och profilkvalitet.

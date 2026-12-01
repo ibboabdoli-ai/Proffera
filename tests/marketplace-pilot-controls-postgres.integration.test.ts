@@ -1,0 +1,157 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
+
+const RUN = process.env.GITHUB_ACTIONS === "true" || process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
+const docker = (args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+const tokenHash = (seed: string) => createHash("sha256").update(seed).digest("hex");
+
+if (RUN) {
+  describe.sequential("Marketplace pilot containment in PostgreSQL", () => {
+    let containerName = "";
+    let db: Client;
+    let connectionString = "";
+
+    async function createQuote() {
+      const id = randomUUID();
+      await db.query(`
+        insert into quote_requests (
+          id, category, service_type, city, postal_code, description,
+          preferred_date, contact_name, contact_email, contact_phone,
+          consent_accepted, status, reference_id
+        ) values ($1, 'vvs', 'Rörmokare', 'Södertälje', '15100',
+          'Synthetic pilot request', '', 'Synthetic Customer',
+          'customer@example.test', '0700000000', true, 'submitted', $2)
+      `, [id, `PRO-TEST-${id.replace(/-/g, "").slice(0, 8).toUpperCase()}`]);
+      return id;
+    }
+
+    async function createProfile() {
+      const id = randomUUID();
+      await db.query(`
+        insert into company_directory_profiles (
+          id, organization_number, organization_kind, legal_name, display_name,
+          is_active, category_slug, city, municipality, public_slug,
+          publication_status, quality_score, privacy_blocked, auto_public_eligible
+        ) values ($1, $2, 'juridical_person', 'Synthetic AB', 'Synthetic AB',
+          true, 'vvs', 'Södertälje', 'Södertälje', $3,
+          'published', 95, false, true)
+      `, [id, id.replace(/-/g, "").slice(0, 10), `synthetic-${id}`]);
+      return id;
+    }
+
+    async function invite(quoteId: string, profileId: string, email: string, status = "sending") {
+      return db.query<{ id: string; token_hash: string }>(`
+        insert into marketplace_quote_invitations (
+          quote_request_id, profile_id, recipient_email, token_hash,
+          opt_out_token_hash, dispatch_token, status, wave, match_score,
+          match_reasons, contact_basis, expires_at, created_by_admin_user_id
+        ) values ($1, $2, $3, $4, $4, $5, $6, 1, 90, '[]'::jsonb,
+          'manual_business_contact', now() + interval '1 day', 'synthetic-admin')
+        returning id::text, token_hash
+      `, [quoteId, profileId, email, tokenHash(randomUUID()), randomUUID(), status]);
+    }
+
+    beforeAll(async () => {
+      containerName = `proffera-pilot-${process.pid}-${Date.now()}`;
+      docker(["run", "--rm", "-d", "--name", containerName,
+        "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_USER=postgres",
+        "-e", "POSTGRES_DB=proffera_test", "-p", "127.0.0.1::5432", "postgres:16-alpine"]);
+      const port = docker(["port", containerName, "5432/tcp"]).match(/:(\d+)$/)?.[1];
+      if (!port) throw new Error("PostgreSQL test port missing");
+      connectionString = `postgres://postgres:postgres@127.0.0.1:${port}/proffera_test`;
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const probe = new Client({ connectionString });
+        try {
+          await probe.connect();
+          await probe.query("select 1");
+          await probe.end();
+          break;
+        } catch {
+          await probe.end().catch(() => undefined);
+          if (attempt === 79) throw new Error("PostgreSQL test container not ready");
+          await delay(500);
+        }
+      }
+      db = new Client({ connectionString });
+      await db.connect();
+      await applyCanonicalProfferaMigrations(db);
+    }, 180_000);
+
+    beforeEach(async () => {
+      await db.query(`truncate table marketplace_quote_offers, marketplace_quote_invitations,
+        marketplace_quote_recipient_allowlist, quote_requests, company_directory_profiles,
+        workspaces cascade`);
+      await db.query("update marketplace_outreach_control set paused = false, changed_by = 'test'");
+    });
+
+    afterAll(async () => {
+      await db?.end().catch(() => undefined);
+      if (containerName) {
+        try { docker(["stop", containerName]); } catch { /* Container may never have started. */ }
+      }
+    });
+
+    it("holds every new request submitted during pause and blocks outreach after resume", async () => {
+      const existing = await createQuote();
+      const profile = await createProfile();
+      await db.query("update marketplace_outreach_control set paused = true");
+      const held = await createQuote();
+      const heldScope = await db.query("select marketplace_outreach_scope from quote_requests where id = $1", [held]);
+      expect(heldScope.rows[0]?.marketplace_outreach_scope).toBe("held");
+      await expect(invite(existing, profile, "approved@example.se")).rejects.toThrow(/marketplace_outreach_paused/);
+      await db.query("update marketplace_outreach_control set paused = false");
+      await expect(invite(held, profile, "approved@example.se")).rejects.toThrow(/marketplace_quote_held/);
+      await expect(invite(existing, profile, "approved@example.se")).resolves.toHaveProperty("rowCount", 1);
+    });
+
+    it("permits only the approved profile and exact email on both reservation and provider claim", async () => {
+      await db.query("update marketplace_outreach_control set paused = true");
+      const quote = await createQuote();
+      const approvedProfile = await createProfile();
+      const otherProfile = await createProfile();
+      await db.query(`insert into marketplace_quote_recipient_allowlist
+        (quote_request_id, profile_id, email_normalized, approved_by_admin_user_id)
+        values ($1, $2, 'approved@example.se', 'synthetic-owner')`, [quote, approvedProfile]);
+      await db.query("update quote_requests set marketplace_outreach_scope = 'allowlist' where id = $1", [quote]);
+      await db.query("update marketplace_outreach_control set paused = false");
+      await expect(invite(quote, otherProfile, "approved@example.se")).rejects.toThrow(/marketplace_recipient_not_allowlisted/);
+      await expect(invite(quote, approvedProfile, "other@example.se")).rejects.toThrow(/marketplace_recipient_not_allowlisted/);
+      const invitation = await invite(quote, approvedProfile, "approved@example.se");
+      expect(invitation.rowCount).toBe(1);
+      await db.query("update marketplace_outreach_control set paused = true");
+      await expect(db.query("update marketplace_quote_invitations set status = 'pending' where id = $1", [invitation.rows[0]?.id]))
+        .rejects.toThrow(/marketplace_outreach_paused/);
+      await db.query("update marketplace_outreach_control set paused = false");
+      await db.query("update marketplace_quote_invitations set status = 'pending' where id = $1", [invitation.rows[0]?.id]);
+      await expect(db.query("update marketplace_quote_invitations set profile_id = $1 where id = $2", [otherProfile, invitation.rows[0]?.id]))
+        .rejects.toThrow(/marketplace_recipient_not_allowlisted/);
+    });
+
+    it("cancels open invitations, rotates access credentials and makes pilot cancellation terminal", async () => {
+      await db.query("update marketplace_outreach_control set paused = true");
+      const quote = await createQuote();
+      const profile = await createProfile();
+      await db.query(`insert into marketplace_quote_recipient_allowlist
+        (quote_request_id, profile_id, email_normalized, approved_by_admin_user_id)
+        values ($1, $2, 'approved@example.se', 'synthetic-owner')`, [quote, profile]);
+      await db.query("update quote_requests set marketplace_outreach_scope = 'allowlist' where id = $1", [quote]);
+      await db.query("update marketplace_outreach_control set paused = false");
+      const invitation = await invite(quote, profile, "approved@example.se");
+      const id = invitation.rows[0]?.id;
+      const oldHash = invitation.rows[0]?.token_hash;
+      await db.query("update quote_requests set status = 'cancelled' where id = $1", [quote]);
+      const closed = await db.query(`select status, token_hash, opt_out_token_hash
+        from marketplace_quote_invitations where id = $1`, [id]);
+      expect(closed.rows[0]?.status).toBe("cancelled");
+      expect(closed.rows[0]?.token_hash).not.toBe(oldHash);
+      expect(closed.rows[0]?.opt_out_token_hash).toBe(oldHash);
+      await expect(db.query("update quote_requests set status = 'submitted' where id = $1", [quote]))
+        .rejects.toThrow(/marketplace_pilot_cancel_terminal/);
+    });
+  });
+}
