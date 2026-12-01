@@ -1,14 +1,23 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
-
 const RUN = process.env.GITHUB_ACTIONS === "true" || process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
 const docker = (args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 const tokenHash = (seed: string) => createHash("sha256").update(seed).digest("hex");
+const migrationFiles = [
+  "20260820_0049_marketplace_guest_quotes.sql",
+  "20260820_0050_marketplace_guest_dispatch_claim.sql",
+  "20260820_0051_marketplace_guest_runtime_eligibility.sql",
+  "20260821_0052_marketplace_guest_final_hardening.sql",
+  "20260821_0054_marketplace_guest_status_validation.sql",
+  "20260821_0055_marketplace_guest_opt_out_history.sql",
+  "20261201_0079_marketplace_pilot_controls.sql",
+] as const;
 
 if (RUN) {
   describe.sequential("Marketplace pilot containment in PostgreSQL", () => {
@@ -79,7 +88,10 @@ if (RUN) {
       }
       db = new Client({ connectionString });
       await db.connect();
-      await applyCanonicalProfferaMigrations(db);
+      await db.query(readFileSync(join(process.cwd(), "tests/fixtures/marketplace-guest-production-baseline.sql"), "utf8"));
+      for (const file of migrationFiles) {
+        await db.query(readFileSync(join(process.cwd(), "db/migrations", file), "utf8"));
+      }
     }, 180_000);
 
     beforeEach(async () => {
