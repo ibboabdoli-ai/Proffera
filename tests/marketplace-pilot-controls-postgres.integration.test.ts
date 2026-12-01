@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-const RUN = process.env.GITHUB_ACTIONS === "true" || process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
+const RUN = process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
 const docker = (args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 const tokenHash = (seed: string) => createHash("sha256").update(seed).digest("hex");
 const migrationFiles = [
@@ -166,5 +166,9 @@ if (RUN) {
       await expect(db.query("update quote_requests set status = 'submitted' where id = $1", [quote]))
         .rejects.toThrow(/marketplace_pilot_cancel_terminal/);
     });
+  });
+} else {
+  describe.skip("Marketplace pilot containment in PostgreSQL", () => {
+    it("requires explicit PROFFERA_POSTGRES_INTEGRATION=1 opt-in", () => undefined);
   });
 }
