@@ -22,6 +22,8 @@ describe("company directory geocoding helpers", () => {
     expect(cleanDirectoryStreetAddress("Vänskapsvägen 45, nb")).toBe("Vänskapsvägen 45");
     expect(cleanDirectoryStreetAddress("Sveavägen 82 Läg nr 1601")).toBe("Sveavägen 82");
     expect(cleanDirectoryStreetAddress("Drakenbergsgatan 53, 1702")).toBe("Drakenbergsgatan 53");
+    expect(cleanDirectoryStreetAddress("Nya vägen 2 A 3 tr, lgh nr. 1202")).toBe("Nya vägen 2 A");
+    expect(cleanDirectoryStreetAddress("Nya vägen 2–4")).toBe("Nya vägen 2–4");
     expect(cleanDirectoryStreetAddress("Segelbåtsvägen 7")).toBe("Segelbåtsvägen 7");
   });
 
