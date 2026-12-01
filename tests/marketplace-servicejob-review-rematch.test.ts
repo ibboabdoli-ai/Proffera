@@ -242,6 +242,9 @@ describe("Marketplace Rematch", () => {
     expect(query).toContain("insert into quote_requests");
     expect(query).toContain("target.locale");
     expect(query).toContain("'draft'");
+    expect(query).toContain("marketplace_outreach_scope");
+    expect(query).toContain("target.marketplace_outreach_scope in ('held', 'allowlist')");
+    expect(query).toContain("then 'held' else 'normal' end");
     expect(query).toContain("insert into marketplace_rematch_requests");
     expect(query).toContain("not exists (select 1 from existing)");
     expect(query).not.toContain("update marketplace_quote_offers");

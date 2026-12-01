@@ -47,6 +47,7 @@ export async function prepareMarketplaceRematchWork(limit = 5): Promise<Marketpl
           )
         )
           and next_request.status in ('draft', 'submitted')
+          and next_request.marketplace_outreach_scope <> 'held'
         order by rematch.created_at asc, rematch.id asc
         for update of rematch skip locked
         limit ${boundedLimit}

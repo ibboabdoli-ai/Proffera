@@ -55,7 +55,8 @@ describe("Marketplace pilot operator controls", () => {
 
   it("pauses before trying to cancel and revoke a request", async () => {
     const quoteId = "11111111-1111-4111-8111-111111111111";
-    const sql = vi.fn(async (..._args: unknown[]) => {
+    const sql = vi.fn(async (...args: unknown[]) => {
+      void args;
       if (sql.mock.calls.length === 1) return [{ id: quoteId, status: "submitted", marketplace_outreach_scope: "allowlist" }];
       return [];
     });
@@ -67,5 +68,52 @@ describe("Marketplace pilot operator controls", () => {
     expect(mocks.cancelMarketplacePilotRequest).toHaveBeenCalledWith({
       sql, adminUserId: "owner", requestId: quoteId,
     });
+  });
+
+  it("keeps restricted rematch generations out of normal release", async () => {
+    const form = new FormData();
+    form.set("action", "release");
+    form.set("reference", "PRO-R-ABC123");
+    form.set("confirmOpenMatching", "yes");
+    const sql = vi.fn(async (...args: unknown[]) => {
+      void args;
+      if (sql.mock.calls.length === 1) return [{
+        id: "11111111-1111-4111-8111-111111111111",
+        status: "submitted", marketplace_outreach_scope: "held",
+      }];
+      return [{ released_count: 0 }];
+    });
+    mocks.getSql.mockReturnValue(sql);
+    const response = await POST(new Request("https://proffera.test/api/admin/marketplace/pilot-control", {
+      method: "POST", headers: { origin: "https://proffera.test" }, body: form,
+    }));
+    expect(response.headers.get("location")).toContain("result=not_released");
+    const releaseQuery = (sql.mock.calls[1]?.[0] as readonly string[]).join(" ");
+    expect(releaseQuery).toContain("marketplace_rematch_requests");
+    expect(releaseQuery).toContain("source.marketplace_outreach_scope in ('held', 'allowlist')");
+  });
+
+  it("permits approval of a held draft rematch before worker activation", async () => {
+    const form = new FormData();
+    form.set("action", "allow");
+    form.set("reference", "PRO-R-ABC123");
+    form.set("profileId", "22222222-2222-4222-8222-222222222222");
+    form.set("recipientEmail", "approved@example.se");
+    form.set("confirmOwnerApproval", "yes");
+    const sql = vi.fn(async (...args: unknown[]) => {
+      void args;
+      if (sql.mock.calls.length === 1) return [{
+        id: "11111111-1111-4111-8111-111111111111",
+        status: "draft", marketplace_outreach_scope: "held",
+      }];
+      return [{ approved_count: 1 }];
+    });
+    mocks.getSql.mockReturnValue(sql);
+    const response = await POST(new Request("https://proffera.test/api/admin/marketplace/pilot-control", {
+      method: "POST", headers: { origin: "https://proffera.test" }, body: form,
+    }));
+    expect(response.headers.get("location")).toContain("result=approved");
+    const approvalQuery = (sql.mock.calls[1]?.[0] as readonly string[]).join(" ");
+    expect(approvalQuery).toContain("status in ('draft', 'submitted'");
   });
 });

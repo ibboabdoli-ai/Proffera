@@ -32,7 +32,13 @@ export default async function MarketplacePilotPage({
     ? await Promise.all([
       sql`select paused, changed_at::text, changed_by from marketplace_outreach_control where id = true`,
       safeReference
-        ? sql`select id::text, reference_id, status, marketplace_outreach_scope
+        ? sql`select id::text, reference_id, status, marketplace_outreach_scope,
+                 exists (
+                   select 1 from marketplace_rematch_requests rematch
+                   join quote_requests source on source.id = rematch.source_quote_request_id
+                   where rematch.rematch_quote_request_id = quote_requests.id
+                     and source.marketplace_outreach_scope in ('held', 'allowlist')
+                 ) as restricted_rematch
                  from quote_requests where reference_id = ${safeReference} limit 1`
         : Promise.resolve([]),
       safeReference
@@ -43,7 +49,7 @@ export default async function MarketplacePilotPage({
                 order by allowed.approved_at`
         : Promise.resolve([]),
       sql`select count(*)::int as count from quote_requests where marketplace_outreach_scope = 'held'
-            and status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')`,
+            and status in ('draft', 'submitted', 'pending_review', 'approved', 'matched', 'answered')`,
     ])
     : [[], [], [], []];
   const paused = controlRows[0]?.paused === true;
@@ -86,7 +92,7 @@ export default async function MarketplacePilotPage({
                   <button type="submit">Godkänn mottagare för denna förfrågan</button>
                 </form>
               ) : null}
-              {paused && quote.marketplace_outreach_scope === "held" ? (
+              {paused && quote.marketplace_outreach_scope === "held" && quote.restricted_rematch !== true ? (
                 <form method="post" action="/api/admin/marketplace/pilot-control" style={{ marginBottom: 20 }}>
                   <input type="hidden" name="action" value="release" />
                   <input type="hidden" name="reference" value={safeReference} />

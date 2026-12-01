@@ -98,7 +98,7 @@ export async function POST(request: Request) {
           select id, marketplace_outreach_scope
             from quote_requests
            where id = ${String(quote.id)}::uuid
-             and status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')
+             and status in ('draft', 'submitted', 'pending_review', 'approved', 'matched', 'answered')
              and marketplace_outreach_scope in ('held', 'allowlist')
            for update
         ), approved as (
@@ -145,6 +145,12 @@ export async function POST(request: Request) {
              and marketplace_outreach_scope = 'held'
              and status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')
              and (select paused from marketplace_outreach_control where id = true) = true
+             and not exists (
+               select 1 from marketplace_rematch_requests rematch
+               join quote_requests source on source.id = rematch.source_quote_request_id
+               where rematch.rematch_quote_request_id = quote_requests.id
+                 and source.marketplace_outreach_scope in ('held', 'allowlist')
+             )
            returning id
         ), audited as (
           insert into admin_audit_logs (admin_user_id, action, reason, previous_value, new_value)
