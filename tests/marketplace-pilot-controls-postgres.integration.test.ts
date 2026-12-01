@@ -60,7 +60,7 @@ if (RUN) {
       containerName = `proffera-pilot-${process.pid}-${Date.now()}`;
       docker(["run", "--rm", "-d", "--name", containerName,
         "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_USER=postgres",
-        "-e", "POSTGRES_DB=proffera_test", "-p", "127.0.0.1::5432", "postgres:16-alpine"]);
+        "-e", "POSTGRES_DB=proffera_test", "-p", "127.0.0.1::5432", "postgis/postgis:16-3.5-alpine"]);
       const port = docker(["port", containerName, "5432/tcp"]).match(/:(\d+)$/)?.[1];
       if (!port) throw new Error("PostgreSQL test port missing");
       connectionString = `postgres://postgres:postgres@127.0.0.1:${port}/proffera_test`;
