@@ -54,6 +54,7 @@ describe("Marketplace rematch worker", () => {
     expect(query).toContain("processing_started_at <= now() - ( ? ::int * interval '1 minute')");
     expect(query).toContain("next_request.status in ('draft', 'submitted')");
     expect(query).toContain("for update of rematch skip locked");
+    expect(query).toContain("next_request.marketplace_outreach_scope <> 'held'");
     expect(query).toContain("request.status = 'draft'");
   });
 

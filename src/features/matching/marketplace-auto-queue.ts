@@ -92,6 +92,8 @@ export async function getMarketplaceAutoQueuePage(input: {
           ) as submitted_offer_count
         from quote_requests request
         where request.status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')
+          and request.marketplace_outreach_scope <> 'held'
+          and (select paused from marketplace_outreach_control where id = true) = false
           and (
             nullif(${notBefore}, '')::timestamptz is null
             or request.created_at >= nullif(${notBefore}, '')::timestamptz
