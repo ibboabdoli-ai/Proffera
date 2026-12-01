@@ -222,6 +222,7 @@ if (RUN_POSTGRES_INTEGRATION) {
       for (const file of migrationFiles) await applyMigration(client, file);
       await client.query(verifiedReviewPrerequisites);
       await applyMigration(client, serviceJobMigration);
+      await applyMigration(client, "20261201_0079_marketplace_pilot_controls.sql");
       mocks.getSql.mockReturnValue(createPgSql(client));
     }, 120_000);
 
