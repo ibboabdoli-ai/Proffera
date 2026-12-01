@@ -138,35 +138,31 @@ before insert or update of recipient_email, profile_id, status, quote_request_id
 on marketplace_quote_invitations for each row
 execute function enforce_marketplace_quote_invitation_outreach();
 
-create or replace function cancel_marketplace_invitations_for_closed_quote()
+create or replace function enforce_marketplace_pilot_cancel_terminal()
 returns trigger language plpgsql as $$
 begin
   if old.status = 'cancelled' and new.status <> 'cancelled'
      and old.marketplace_outreach_scope in ('held', 'allowlist') then
     raise exception using errcode = '23514', message = 'marketplace_pilot_cancel_terminal';
   end if;
-  if new.status = 'cancelled' and old.status <> 'cancelled' then
-    update marketplace_quote_invitations invitation
-       set status = 'cancelled',
-           token_hash = encode(digest(invitation.id::text || ':' || gen_random_uuid()::text, 'sha256'), 'hex'),
-           dispatch_token = null, provider_claimed_at = null, updated_at = now()
-     where invitation.quote_request_id = new.id
-       and invitation.status in ('sending', 'pending', 'sent', 'viewed', 'delivery_failed', 'delivery_uncertain');
-  end if;
   return new;
 end;
 $$;
 
-create trigger marketplace_quote_cancel_invitations_trigger
-after update of status on quote_requests for each row
-execute function cancel_marketplace_invitations_for_closed_quote();
+-- Token revocation runs after the quote-status statement commits. Updating
+-- invitation rows inside a quote-row trigger inverts the offer-insert lock order
+-- and can deadlock with a provider response. The closed quote status already
+-- makes active invitations unusable until the separate idempotent revocation.
+create trigger marketplace_pilot_cancel_terminal_trigger
+before update of status on quote_requests for each row
+execute function enforce_marketplace_pilot_cancel_terminal();
 
 insert into proffera_schema_migrations
   (migration_key, filename, checksum, git_sha, applied_by, execution_mode, notes)
 values
   ('20261201_0079', '20261201_0079_marketplace_pilot_controls.sql',
    null, null, 'migration-0079', 'canonical-migration',
-   'Marketplace pilot outreach pause, per-request recipient allowlist and invitation revocation on cancellation')
+   'Marketplace pilot outreach pause, per-request recipient allowlist and terminal cancellation guard')
 on conflict (migration_key) do nothing;
 
 commit;

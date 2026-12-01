@@ -6,6 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { cancelMarketplacePilotRequest } from "@/features/admin/marketplace-pilot-cancellation";
+import type { QuoteRequestStatusSql } from "@/features/admin/quote-request-status";
 const RUN = process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
 const docker = (args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 const tokenHash = (seed: string) => createHash("sha256").update(seed).digest("hex");
@@ -25,6 +27,18 @@ if (RUN) {
     let containerName = "";
     let db: Client;
     let connectionString = "";
+
+    function sqlTag(client: Client): QuoteRequestStatusSql {
+      return (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const parameters: unknown[] = [];
+        let query = strings[0] ?? "";
+        for (let index = 0; index < values.length; index += 1) {
+          parameters.push(values[index]);
+          query += `$${parameters.length}${strings[index + 1] ?? ""}`;
+        }
+        return (await client.query(query, parameters)).rows;
+      }) as QuoteRequestStatusSql;
+    }
 
     async function createQuote() {
       const id = randomUUID();
@@ -93,12 +107,19 @@ if (RUN) {
       for (const file of migrationFiles) {
         await db.query(readFileSync(join(process.cwd(), "db/migrations", file), "utf8"));
       }
+      // The audit table is an existing application prerequisite outside this
+      // focused Marketplace migration graph.
+      await db.query(`create table admin_audit_logs (
+        id uuid primary key default gen_random_uuid(), admin_user_id text not null,
+        action text not null, reason text not null, previous_value jsonb,
+        new_value jsonb, created_at timestamptz not null default now()
+      )`);
     }, 180_000);
 
     beforeEach(async () => {
       await db.query(`truncate table marketplace_quote_offers, marketplace_quote_invitations,
         marketplace_quote_recipient_allowlist, quote_requests, company_directory_profiles,
-        workspaces cascade`);
+        workspaces, admin_audit_logs cascade`);
       await db.query("update marketplace_outreach_control set paused = false, changed_by = 'test'");
     });
 
@@ -157,14 +178,54 @@ if (RUN) {
       const invitation = await invite(quote, profile, "approved@example.se");
       const id = invitation.rows[0]?.id;
       const oldHash = invitation.rows[0]?.token_hash;
-      await db.query("update quote_requests set status = 'cancelled' where id = $1", [quote]);
+      const first = await cancelMarketplacePilotRequest({
+        sql: sqlTag(db), requestId: quote, adminUserId: "synthetic-owner",
+      });
+      expect(first.revokedCount).toBe(1);
       const closed = await db.query(`select status, token_hash, opt_out_token_hash
         from marketplace_quote_invitations where id = $1`, [id]);
       expect(closed.rows[0]?.status).toBe("cancelled");
       expect(closed.rows[0]?.token_hash).not.toBe(oldHash);
       expect(closed.rows[0]?.opt_out_token_hash).toBe(oldHash);
+      const retry = await cancelMarketplacePilotRequest({
+        sql: sqlTag(db), requestId: quote, adminUserId: "synthetic-owner",
+      });
+      expect(retry.revokedCount).toBe(0);
       await expect(db.query("update quote_requests set status = 'submitted' where id = $1", [quote]))
         .rejects.toThrow(/marketplace_pilot_cancel_terminal/);
+    });
+
+    it("commits quote closure while an offer path holds its invitation row", async () => {
+      await db.query("update marketplace_outreach_control set paused = true");
+      const quote = await createQuote();
+      const profile = await createProfile();
+      await db.query(`insert into marketplace_quote_recipient_allowlist
+        (quote_request_id, profile_id, email_normalized, approved_by_admin_user_id)
+        values ($1, $2, 'approved@example.se', 'synthetic-owner')`, [quote, profile]);
+      await db.query("update quote_requests set marketplace_outreach_scope = 'allowlist' where id = $1", [quote]);
+      await db.query("update marketplace_outreach_control set paused = false");
+      const invitation = await invite(quote, profile, "approved@example.se");
+      const competing = new Client({ connectionString });
+      await competing.connect();
+      try {
+        await competing.query("begin");
+        await competing.query("select id from marketplace_quote_invitations where id = $1 for update", [invitation.rows[0]?.id]);
+        // A provider offer also holds its invitation before it locks the quote.
+        // The quote closure must be able to commit without waiting for that row.
+        await db.query("set lock_timeout = '2s'");
+        await db.query("update quote_requests set status = 'cancelled' where id = $1", [quote]);
+        const status = await db.query("select status from quote_requests where id = $1", [quote]);
+        expect(status.rows[0]?.status).toBe("cancelled");
+        await competing.query("commit");
+        const revoked = await cancelMarketplacePilotRequest({
+          sql: sqlTag(db), requestId: quote, adminUserId: "synthetic-owner",
+        });
+        expect(revoked.revokedCount).toBe(1);
+      } finally {
+        await competing.query("rollback").catch(() => undefined);
+        await competing.end();
+        await db.query("set lock_timeout = default");
+      }
     });
   });
 } else {

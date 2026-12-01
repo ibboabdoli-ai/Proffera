@@ -94,13 +94,11 @@ export default async function MarketplacePilotPage({
                   <button type="submit">Frigör från paus</button>
                 </form>
               ) : null}
-              {quote.status !== "cancelled" ? (
-                <form method="post" action="/api/admin/marketplace/pilot-control">
-                  <input type="hidden" name="action" value="cancel" />
-                  <input type="hidden" name="reference" value={safeReference} />
-                  <button type="submit">Avbryt förfrågan och återkalla inbjudningar</button>
-                </form>
-              ) : null}
+              <form method="post" action="/api/admin/marketplace/pilot-control">
+                <input type="hidden" name="action" value="cancel" />
+                <input type="hidden" name="reference" value={safeReference} />
+                <button type="submit">{quote.status === "cancelled" ? "Försök återkalla inbjudningar igen" : "Avbryt förfrågan och återkalla inbjudningar"}</button>
+              </form>
             </section>
           ) : safeReference ? <p>Ingen förfrågan med den referensen.</p> : null}
         </>

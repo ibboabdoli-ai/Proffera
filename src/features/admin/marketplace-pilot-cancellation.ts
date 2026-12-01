@@ -1,0 +1,50 @@
+import {
+  persistQuoteRequestStatusChange,
+  type QuoteRequestStatusSql,
+} from "@/features/admin/quote-request-status";
+
+// Separate committed statements avoid quote-row -> invitation-row inversion
+// with offer insertion, which locks the invitation before the quote. Once the
+// status statement commits, guest access and new offers fail closed. A failed
+// revocation can be retried without reopening the request.
+export async function cancelMarketplacePilotRequest(input: {
+  sql: QuoteRequestStatusSql;
+  requestId: string;
+  adminUserId: string;
+}) {
+  const { sql, requestId, adminUserId } = input;
+  await persistQuoteRequestStatusChange({
+    sql, requestId, adminUserId, nextStatus: "cancelled",
+  });
+
+  const rows = await sql`
+    with revoked as (
+      update marketplace_quote_invitations invitation
+         set status = 'cancelled',
+             token_hash = encode(digest(invitation.id::text || ':' || gen_random_uuid()::text, 'sha256'), 'hex'),
+             dispatch_token = null,
+             provider_claimed_at = null,
+             updated_at = now()
+       where invitation.quote_request_id = ${requestId}::uuid
+         and invitation.status in ('sending', 'pending', 'sent', 'viewed', 'responded', 'delivery_failed', 'delivery_uncertain')
+         and exists (
+           select 1 from quote_requests request
+            where request.id = invitation.quote_request_id and request.status = 'cancelled'
+         )
+       returning invitation.id
+    ), audited as (
+      insert into admin_audit_logs (admin_user_id, action, reason, previous_value, new_value)
+      select ${adminUserId}, 'marketplace.pilot_invitations_revoked',
+             'Pilot cancellation revoked a guest invitation',
+             jsonb_build_object('request_id', ${requestId}::uuid, 'invitation_id', revoked.id),
+             jsonb_build_object('status', 'cancelled')
+        from revoked
+      returning id
+    )
+    select (select status from quote_requests where id = ${requestId}::uuid) as request_status,
+           count(*)::int as revoked_count
+      from revoked
+  `;
+  if (rows[0]?.request_status !== "cancelled") throw new Error("marketplace_pilot_cancellation_not_persisted");
+  return { revokedCount: Number(rows[0]?.revoked_count ?? 0) };
+}

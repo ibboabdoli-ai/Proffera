@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { persistQuoteRequestStatusChange } from "@/features/admin/quote-request-status";
+import { cancelMarketplacePilotRequest } from "@/features/admin/marketplace-pilot-cancellation";
 import { getAdminForArea } from "@/lib/admin-authorization";
 import { getSql } from "@/lib/db/server";
 
@@ -82,9 +82,7 @@ export async function POST(request: Request) {
                jsonb_build_object('paused', false), jsonb_build_object('paused', true)
           from changed
       `;
-      await persistQuoteRequestStatusChange({
-        sql, adminUserId: admin.userId, requestId: String(quote.id), nextStatus: "cancelled",
-      });
+      await cancelMarketplacePilotRequest({ sql, adminUserId: admin.userId, requestId: String(quote.id) });
       return redirectToPilot(request, "cancelled", reference);
     }
 
