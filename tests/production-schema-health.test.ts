@@ -113,6 +113,7 @@ describe("Production schema health", () => {
       "20261110_0076",
       "20261111_0077",
       "20261111_0078",
+      "20261201_0079",
     ]);
   });
 
@@ -130,5 +131,20 @@ describe("Production schema health", () => {
     expect(result.ok).toBe(false);
     expect(result.missingMigrations).toEqual(["20261111_0078"]);
     expect(result.requiredMigrations).toContain("20261111_0078");
+  });
+
+  it("fails closed before Marketplace pilot guard migration 0079 is applied", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: contractRows() })
+      .mockResolvedValueOnce({
+        rows: REQUIRED_PRODUCTION_MIGRATIONS
+          .filter((migration_key) => migration_key !== "20261201_0079")
+          .map((migration_key) => ({ migration_key })),
+      });
+
+    const result = await inspectProductionSchema(query);
+
+    expect(result.ok).toBe(false);
+    expect(result.missingMigrations).toEqual(["20261201_0079"]);
   });
 });

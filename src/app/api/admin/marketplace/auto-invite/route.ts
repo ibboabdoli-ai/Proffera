@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { marketplaceGuestInvitationEmailConfigured } from "@/features/email/marketplace-guest-invitation-email";
 import { getDirectoryGuestLeadMatch } from "@/features/matching/directory-guest-single";
 import { expirePastMarketplaceInvitation, getMarketplaceInvitationSummaries } from "@/features/matching/marketplace-invitation-state";
+import { getMarketplaceOutreachCandidates } from "@/features/matching/marketplace-outreach-candidates";
 import { planMarketplaceGuestWave } from "@/features/matching/marketplace-wave-plan";
 import { getAdminForArea } from "@/lib/admin-authorization";
 import { sendMarketplaceGuestQuoteInvitation } from "@/lib/marketplace-guest-quote";
@@ -65,10 +66,22 @@ export async function POST(request: Request) {
   const invitationSummary = summaries.get(quoteRequestId);
   if (!invitationSummary) return redirect(request, "matching_failed");
 
+  let outreachCandidates;
+  try {
+    outreachCandidates = await withTimeout(
+      getMarketplaceOutreachCandidates(quoteRequestId, match.candidates),
+      INVITATION_STATE_TIMEOUT_MS,
+      "Marketplace outreach policy timed out",
+    );
+  } catch (error) {
+    console.error("Marketplace automatic wave outreach policy failed", { quoteRequestId, error });
+    return redirect(request, "matching_failed");
+  }
+
   const submittedOfferCount = match.offers.filter((offer) => offer.status === "submitted" || offer.status === "selected").length;
   const plan = planMarketplaceGuestWave({
     requestedWave: requestedWave as 1 | 2,
-    candidates: match.candidates,
+    candidates: outreachCandidates,
     invitationSummary,
     submittedOfferCount,
   });

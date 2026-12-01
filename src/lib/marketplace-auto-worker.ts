@@ -12,6 +12,7 @@ import {
   getMarketplaceInvitationSummaries,
   type MarketplaceLeadInvitationSummary,
 } from "@/features/matching/marketplace-invitation-state";
+import { getMarketplaceOutreachCandidates } from "@/features/matching/marketplace-outreach-candidates";
 import { planMarketplaceGuestWave } from "@/features/matching/marketplace-wave-plan";
 import { sendMarketplaceGuestQuoteInvitation } from "@/lib/marketplace-guest-quote";
 import {
@@ -296,9 +297,29 @@ export async function processMarketplaceAutoWorker(input: {
           continue;
         }
 
+        let outreachCandidates;
+        try {
+          const remainingBeforePolicy = deadlineAt - Date.now();
+          if (remainingBeforePolicy <= 0) {
+            result.deadlineReached = true;
+            break;
+          }
+          outreachCandidates = await withTimeout(
+            getMarketplaceOutreachCandidates(queueRow.quoteRequestId, routedMatch.candidates),
+            remainingBeforePolicy,
+            "Marketplace outreach policy timed out",
+          );
+        } catch (error) {
+          console.error("Marketplace Auto Worker outreach policy failed", {
+            quoteRequestId: queueRow.quoteRequestId,
+            error,
+          });
+          return { ok: false, error: "matching_failed" };
+        }
+
         const plan = planMarketplaceGuestWave({
           requestedWave: decision.wave,
-          candidates: routedMatch.candidates,
+          candidates: outreachCandidates,
           invitationSummary,
           submittedOfferCount: freshOfferCount,
         });

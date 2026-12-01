@@ -161,4 +161,12 @@ create trigger marketplace_quote_cancel_invitations_trigger
 after update of status on quote_requests for each row
 execute function cancel_marketplace_invitations_for_closed_quote();
 
+insert into proffera_schema_migrations
+  (migration_key, filename, checksum, git_sha, applied_by, execution_mode, notes)
+values
+  ('20261201_0079', '20261201_0079_marketplace_pilot_controls.sql',
+   null, null, 'migration-0079', 'canonical-migration',
+   'Marketplace pilot outreach pause, per-request recipient allowlist and invitation revocation on cancellation')
+on conflict (migration_key) do nothing;
+
 commit;

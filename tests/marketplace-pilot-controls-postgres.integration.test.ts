@@ -16,6 +16,7 @@ const migrationFiles = [
   "20260821_0052_marketplace_guest_final_hardening.sql",
   "20260821_0054_marketplace_guest_status_validation.sql",
   "20260821_0055_marketplace_guest_opt_out_history.sql",
+  "20260823_0066_production_schema_ledger.sql",
   "20261201_0079_marketplace_pilot_controls.sql",
 ] as const;
 
