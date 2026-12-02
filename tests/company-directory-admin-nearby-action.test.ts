@@ -88,6 +88,31 @@ describe("admin directory Nearby server action", () => {
     expect(mocks.redirect).toHaveBeenCalledWith(expect.stringContaining("geocodingSettings=saved"));
   });
 
+  it("reports a failed settings save when the database connection is unavailable", async () => {
+    mocks.requireSuperAdmin.mockResolvedValueOnce({ userId: "super-admin-id" });
+    mocks.getSql.mockReturnValue(null);
+    const formData = new FormData();
+    formData.set("batchSize", "30");
+    formData.set("durationSeconds", "90");
+
+    await expect(saveAutomaticDirectoryGeocodingSettingsAction(formData)).rejects.toThrow("NEXT_REDIRECT");
+    expect(mocks.getSql).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("geocodingSettings=failed"));
+  });
+
+  it("reports a failed settings save when the database rejects the write", async () => {
+    mocks.requireSuperAdmin.mockResolvedValueOnce({ userId: "super-admin-id" });
+    const sql = vi.fn().mockRejectedValue(new Error("settings write failed"));
+    mocks.getSql.mockReturnValue(sql);
+    const formData = new FormData();
+    formData.set("batchSize", "30");
+    formData.set("durationSeconds", "90");
+
+    await expect(saveAutomaticDirectoryGeocodingSettingsAction(formData)).rejects.toThrow("NEXT_REDIRECT");
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("geocodingSettings=failed"));
+  });
+
   it("limits the provider geocoding action to three companies per explicit run", async () => {
     mocks.geocodeDirectoryProviderPointsFromAdmin.mockResolvedValue({
       attempted: 3,
