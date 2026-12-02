@@ -15,8 +15,16 @@ const GEOCODE_SOURCE = "lantmateriet_belagenhetsadress_v4_2";
 const NO_MATCH_SOURCE = "lantmateriet_no_match_v4_2";
 const TRANSIENT_ERROR_SOURCE = "lantmateriet_transient_error_v4_2";
 const SCB_WORKPLACE_NO_MATCH_SOURCE_PREFIX = `${NO_MATCH_SOURCE}:scb_workplace:`;
-const LEGACY_REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX = `${NO_MATCH_SOURCE}:registerenhet_v1:scb_workplace:`;
-const REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX = `${NO_MATCH_SOURCE}:registerenhet_v2:scb_workplace:`;
+const REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX = `${NO_MATCH_SOURCE}:registerenhet_v2:scb_workplace:`;
+const REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX = `${NO_MATCH_SOURCE}:registerenhet_v3:scb_workplace:`;
+export const DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS = [
+  `${REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX}%`,
+  `${REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX}%`,
+];
+export const DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES = [
+  `${REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX}no_reference`,
+  `${REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX}too_many_candidates`,
+];
 const MAX_DETAIL_FALLBACK_CANDIDATES = 5;
 const GEOCODING_ACTION_BUDGET_MS = 240_000;
 const GEOCODING_FINAL_COUNTS_RESERVE_MS = 10_000;
@@ -141,6 +149,7 @@ type PilotProfile = {
   addressLine1: string;
   postalCode: string;
   city: string;
+  municipality: string;
   addressSource: DirectoryGeocodingAddressSource;
 };
 
@@ -321,8 +330,11 @@ export function shouldRetryLegacyDirectoryNoMatch(organizationNumber: unknown, s
 
 export function shouldRetryDirectoryNoMatchAfterRegisterUnitFix(source: unknown) {
   const normalizedSource = String(source ?? "");
-  return isDirectoryGeocodingNoMatchSource(normalizedSource)
-    && !normalizedSource.startsWith(REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX);
+  if (!isDirectoryGeocodingNoMatchSource(normalizedSource)) return false;
+  if (normalizedSource.startsWith(REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX)) {
+    return DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES.includes(normalizedSource);
+  }
+  return !normalizedSource.startsWith(REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX);
 }
 
 export function shouldRetryDirectoryNoMatchWithCanonicalAddress(input: {
@@ -333,7 +345,7 @@ export function shouldRetryDirectoryNoMatchWithCanonicalAddress(input: {
   const source = String(input.geocodeSource ?? "");
   if (!isDirectoryGeocodingNoMatchSource(source)) return false;
   if (source.startsWith(SCB_WORKPLACE_NO_MATCH_SOURCE_PREFIX)) return false;
-  if (source.startsWith(REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX)) return false;
+  if (!shouldRetryDirectoryNoMatchAfterRegisterUnitFix(source)) return false;
   if (input.selectedAddress.source !== "scb_workplace") return false;
   return !sameDirectoryGeocodingLookupAddress(
     input.profileAddress,
@@ -342,12 +354,11 @@ export function shouldRetryDirectoryNoMatchWithCanonicalAddress(input: {
 }
 
 export function cleanDirectoryStreetAddress(value: unknown) {
-  let address = String(value ?? "").trim().replace(/\s+/g, " ");
-  address = address.replace(/\s*,\s*(?:bv|nb|\d+\s*tr)\s*$/i, "");
-  address = address.replace(/\s+(?:bv|nb)\s*$/i, "");
-  address = address.replace(/\s+(?:lgh|läg(?:enhet)?\s*nr)\s*\d{4}\s*$/i, "");
-  address = address.replace(/\s*,\s*\d{4}\s*$/i, "");
-  return address.trim();
+  return String(value ?? "").trim().replace(/\s+/g, " ")
+    .replace(/(?:\s*,\s*|\s+)(?:lgh\.?|läg(?:enhet)?\.?)(?:\s*nr\.?)?\s*\d{4}$/i, "")
+    .replace(/\s*,\s*\d{4}$/, "")
+    .replace(/(?:\s*,\s*|\s+)(?:bv|nb|\d+\s*tr)$/i, "")
+    .trim();
 }
 
 export function buildDirectoryAddressSearchText(streetAddress: unknown, city: unknown) {
@@ -439,12 +450,11 @@ export function selectDirectoryAddressReferenceCandidates(
   const expectedStreet = normalizeStreetAddress(streetAddress);
   if (!expectedStreet) return dedupeRegisterUnitReferences(compatible);
 
-  const exactStructured = compatible.filter((reference) =>
-    referenceStreetAddresses(reference)
-      .map(normalizeStreetAddress)
-      .includes(expectedStreet));
-
-  return dedupeRegisterUnitReferences(exactStructured.length > 0 ? exactStructured : compatible);
+  const exactOrUnspecified = compatible.filter((reference) => {
+    const streets = referenceStreetAddresses(reference).map(normalizeStreetAddress);
+    return streets.length === 0 || streets.includes(expectedStreet);
+  });
+  return dedupeRegisterUnitReferences(exactOrUnspecified.length > 0 ? exactOrUnspecified : compatible);
 }
 
 export function parseSwerefPointGeometry(payload: unknown) {
@@ -759,19 +769,32 @@ async function fetchJson(url: URL, username: string, password: string, deadline:
 async function fetchAddressReferences(
   streetAddress: string,
   city: string,
+  municipality: string,
   config: ReturnType<typeof getGeocodingConfig>,
   deadline: number,
 ) {
-  const primaryText = buildDirectoryAddressSearchText(streetAddress, city);
-  const searchUrl = new URL(`${config.lookupBaseUrl}/fritext`);
-  searchUrl.searchParams.set("adress", primaryText);
-  let payload = await fetchJson(searchUrl, config.username, config.password, deadline);
-  if (!Array.isArray(payload) || payload.length > 0 || primaryText === streetAddress) return payload;
+  function search(operation: "fritext" | "autocomplete", address: string) {
+    const url = new URL(`${config.lookupBaseUrl}/${operation}`);
+    url.searchParams.set("adress", address);
+    url.searchParams.set("splitAdress", "true");
+    if (operation === "autocomplete") url.searchParams.set("match", "equals");
+    return fetchJson(url, config.username, config.password, deadline);
+  }
 
-  const streetOnlyUrl = new URL(`${config.lookupBaseUrl}/fritext`);
-  streetOnlyUrl.searchParams.set("adress", streetAddress);
-  payload = await fetchJson(streetOnlyUrl, config.username, config.password, deadline);
-  return payload;
+  const primaryText = buildDirectoryAddressSearchText(streetAddress, city);
+  const primary = await search("fritext", primaryText);
+  if (!Array.isArray(primary) || primary.length > 0) return primary;
+
+  // Autocomplete expects a municipality name first. Some legacy SCB rows contain only a code.
+  const municipalityName = municipality.normalize("NFC").trim().replace(/\s+/g, " ");
+  if (municipalityName && !/^\d+$/.test(municipalityName)) {
+    const street = streetAddress.replace(/(\d)\s+([a-z])$/i, "$1$2");
+    const exactText = `${municipalityName} ${street}`.normalize("NFC").toLocaleLowerCase("sv-SE");
+    const exact = await search("autocomplete", exactText);
+    if (!Array.isArray(exact) || exact.length > 0) return exact;
+  }
+
+  return primaryText === streetAddress ? primary : search("fritext", streetAddress);
 }
 
 async function resolveOfficialAddress(
@@ -785,7 +808,9 @@ async function resolveOfficialAddress(
     return { status: "no_match", reason: "invalid_address" };
   }
 
-  const referencePayload = await fetchAddressReferences(streetAddress, profile.city, config, deadline);
+  const referencePayload = await fetchAddressReferences(
+    streetAddress, profile.city, profile.municipality, config, deadline,
+  );
   if (!Array.isArray(referencePayload)) {
     return { status: "no_match", reason: "unexpected_reference_response" };
   }
@@ -832,6 +857,9 @@ async function resolveOfficialAddress(
       streetAddress,
     );
     if (!detail.point) {
+      if (detail.reason === "ambiguous_exact_match") {
+        return { status: "no_match", reason: detail.reason };
+      }
       detailReasons.add(detail.reason);
       continue;
     }
@@ -918,7 +946,9 @@ function rowNeedsGeocodingAttempt(row: Record<string, unknown>) {
   if (!selectedAddress) return false;
   const source = String(row.geocode_source ?? "");
   if (!isDirectoryGeocodingNoMatchSource(source)) return true;
-  return shouldRetryDirectoryNoMatchAfterRegisterUnitFix(source);
+  return shouldRetryDirectoryNoMatchAfterRegisterUnitFix(source)
+    || Date.parse(String(row.scb_workplace_changed_at ?? ""))
+      > Date.parse(String(row.geocoded_at ?? ""));
 }
 
 /** Preserves legacy injected-row semantics while Production uses one aggregate result row. */
@@ -951,7 +981,6 @@ async function providerCounts(deadline?: number) {
   if (!sql) {
     return { total: 0, geocoded: 0, remaining: 0, needsReview: 0, unavailable: 0 };
   }
-  const terminalNoMatchPattern = `${REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX}%`;
   const anyNoMatchPattern = `${NO_MATCH_SOURCE}:%`;
   const rows = await sql`
     with provider_state as (
@@ -1005,6 +1034,15 @@ async function providerCounts(deadline?: number) {
             and relation.is_active = true
             and relation.public_visible = true
         )
+    ), categorized_provider as (
+      select *, (
+        has_safe_workplace and (
+          coalesce(geocode_source, '') not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
+          or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
+          or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
+        )
+      ) as can_attempt
+      from provider_state
     )
     select
       count(*)::int as total,
@@ -1013,15 +1051,11 @@ async function providerCounts(deadline?: number) {
       )::int as geocoded,
       count(*) filter (
         where not has_current_coordinates
-          and has_safe_workplace
-          and coalesce(geocode_source, '') not like ${terminalNoMatchPattern}
+          and can_attempt
       )::int as remaining,
       count(*) filter (
         where not has_current_coordinates
-          and not (
-            has_safe_workplace
-            and coalesce(geocode_source, '') not like ${terminalNoMatchPattern}
-          )
+          and not can_attempt
           and (
             coalesce(geocode_source, '') = ${NO_MATCH_SOURCE}
             or coalesce(geocode_source, '') like ${anyNoMatchPattern}
@@ -1029,16 +1063,13 @@ async function providerCounts(deadline?: number) {
       )::int as needs_review,
       count(*) filter (
         where not has_current_coordinates
-          and not (
-            has_safe_workplace
-            and coalesce(geocode_source, '') not like ${terminalNoMatchPattern}
-          )
+          and not can_attempt
           and not (
             coalesce(geocode_source, '') = ${NO_MATCH_SOURCE}
             or coalesce(geocode_source, '') like ${anyNoMatchPattern}
           )
       )::int as unavailable
-    from provider_state
+    from categorized_provider
   `;
 
   const aggregate = rows[0] as Record<string, unknown> | undefined;
@@ -1238,7 +1269,6 @@ async function geocodeDirectoryProviderPoints(
     1,
     Math.min(DIRECTORY_PROVIDER_GEOCODING_MAX_BATCH, Math.floor(Number(limit) || DIRECTORY_PROVIDER_GEOCODING_MAX_BATCH)),
   );
-  const terminalNoMatchPattern = `${REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX}%`;
   const rows = await sql`
     with runnable_provider as (
       select
@@ -1334,7 +1364,11 @@ async function geocodeDirectoryProviderPoints(
     where has_safe_workplace = true
       and scb_last_synced_at is not null
       and not has_current_coordinates
-      and coalesce(geocode_source, '') not like ${terminalNoMatchPattern}
+      and (
+        coalesce(geocode_source, '') not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
+        or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
+        or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
+      )
       and (
         not ${scheduled}::boolean
         or geocode_source is distinct from ${TRANSIENT_ERROR_SOURCE}
@@ -1374,6 +1408,7 @@ async function geocodeDirectoryProviderPoints(
       addressLine1: selectedAddress.address.addressLine1,
       postalCode: selectedAddress.address.postalCode,
       city: selectedAddress.address.city,
+      municipality: selectedAddress.address.municipality,
       addressSource: selectedAddress.source,
     };
     try {

@@ -22,7 +22,7 @@ import {
   getDirectoryGeocodingStatus,
 } from "@/lib/company-directory-geocoding";
 
-const correctedNoMatch = "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:no_reference";
+const correctedNoMatch = "lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:no_reference";
 const transientError = "lantmateriet_transient_error_v4_2";
 const workplace = [{
   municipality: "Södertälje",
@@ -325,10 +325,9 @@ describe("bounded provider-point geocoding", () => {
     mocks.requireSuperAdmin.mockReset();
     mocks.requireSuperAdmin.mockResolvedValue({ role: "super_admin" });
     mocks.getSql.mockReset();
-    const queries: string[] = [];
-    const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      const query = queryText(strings);
-      queries.push(query);
+    const queries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      queries.push({ query: queryText(strings), values });
       return [];
     });
     mocks.getSql.mockReturnValue(sql);
@@ -338,7 +337,7 @@ describe("bounded provider-point geocoding", () => {
     expect(mocks.requireSuperAdmin).toHaveBeenCalledTimes(1);
     expect(mocks.getSql).toHaveBeenCalledTimes(1);
     expect(queries).toHaveLength(1);
-    const reviewQuery = queries[0] ?? "";
+    const { query: reviewQuery, values } = queries[0];
     expect(reviewQuery).toContain("with review_state as");
     expect(reviewQuery).toContain("profile.publication_status = 'published'");
     expect(reviewQuery).toContain("profile.is_active = true");
@@ -351,7 +350,17 @@ describe("bounded provider-point geocoding", () => {
     expect(reviewQuery).toContain("jsonb_typeof(scb.workplaces)");
     expect(reviewQuery).toContain("geocode_source = 'lantmateriet_no_match_v4_2'");
     expect(reviewQuery).toContain("geocode_source like 'lantmateriet_no_match_v4_2:%'");
-    expect(reviewQuery).toContain("geocode_source not like 'lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:%'");
+    expect(reviewQuery).toContain("geocode_source not like all(?::text[])");
+    expect(reviewQuery).toContain("geocode_source = any(?::text[])");
+    expect(reviewQuery).toContain("geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz");
+    expect(values[0]).toEqual([
+      "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:%",
+      "lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:%",
+    ]);
+    expect(values[1]).toEqual([
+      "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:no_reference",
+      "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:too_many_candidates",
+    ]);
     expect(reviewQuery).not.toContain("profile.organization_number in");
   });
 });
