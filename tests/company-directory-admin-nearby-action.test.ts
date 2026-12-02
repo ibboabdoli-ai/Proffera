@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   redirect: vi.fn(),
   cookieSet: vi.fn(),
+  getSql: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
@@ -25,9 +26,11 @@ vi.mock("@/lib/company-directory-geocoding", () => ({
   DIRECTORY_PROVIDER_GEOCODING_MAX_BATCH: 100,
   geocodeDirectoryProviderPointsFromAdmin: mocks.geocodeDirectoryProviderPointsFromAdmin,
 }));
+vi.mock("@/lib/db/server", () => ({ getSql: mocks.getSql }));
 
 import {
   geocodeDirectoryProviderPointsAction,
+  saveAutomaticDirectoryGeocodingSettingsAction,
   searchDirectoryNearbyAction,
 } from "@/app/admin/foretag/directory/search-preview/actions";
 import { ADMIN_DIRECTORY_NEARBY_COOKIE } from "@/app/admin/foretag/directory/search-preview/search-behavior";
@@ -40,12 +43,49 @@ describe("admin directory Nearby server action", () => {
     mocks.cookies.mockReset();
     mocks.redirect.mockReset();
     mocks.cookieSet.mockReset();
+    mocks.getSql.mockReset();
 
     mocks.requireSuperAdmin.mockResolvedValue(undefined);
     mocks.cookies.mockResolvedValue({ set: mocks.cookieSet });
     mocks.redirect.mockImplementation(() => {
       throw new Error("NEXT_REDIRECT");
     });
+  });
+
+  it("checks administrator authorization before accessing settings storage", async () => {
+    mocks.requireSuperAdmin.mockRejectedValueOnce(new Error("forbidden"));
+    await expect(saveAutomaticDirectoryGeocodingSettingsAction(new FormData())).rejects.toThrow("forbidden");
+    expect(mocks.getSql).not.toHaveBeenCalled();
+  });
+
+  it.each([["41", "90"], ["20", "44"], ["1.5", "90"], ["20", "121"]])(
+    "rejects an invalid automatic geocoding limit (%s, %s)", async (batchSize, durationSeconds) => {
+      const formData = new FormData();
+      formData.set("batchSize", batchSize);
+      formData.set("durationSeconds", durationSeconds);
+
+      await expect(saveAutomaticDirectoryGeocodingSettingsAction(formData)).rejects.toThrow("NEXT_REDIRECT");
+      expect(mocks.getSql).not.toHaveBeenCalled();
+      expect(mocks.redirect).toHaveBeenCalledWith(expect.stringContaining("geocodingSettings=invalid"));
+    },
+  );
+
+  it("writes the saved limits and admin audit in one statement without running geocoding", async () => {
+    mocks.requireSuperAdmin.mockResolvedValueOnce({ userId: "super-admin-id" });
+    const sql = vi.fn().mockResolvedValue([]);
+    mocks.getSql.mockReturnValue(sql);
+    const formData = new FormData();
+    formData.set("batchSize", "30");
+    formData.set("durationSeconds", "90");
+
+    await expect(saveAutomaticDirectoryGeocodingSettingsAction(formData)).rejects.toThrow("NEXT_REDIRECT");
+    expect(sql).toHaveBeenCalledTimes(1);
+    const [query, ...values] = sql.mock.calls[0];
+    expect(query.join("?")).toContain("insert into company_directory_geocoding_settings");
+    expect(query.join("?")).toContain("insert into admin_audit_logs");
+    expect(values).toEqual([30, 90, "super-admin-id"]);
+    expect(mocks.geocodeDirectoryProviderPointsFromAdmin).not.toHaveBeenCalled();
+    expect(mocks.redirect).toHaveBeenCalledWith(expect.stringContaining("geocodingSettings=saved"));
   });
 
   it("limits the provider geocoding action to three companies per explicit run", async () => {

@@ -2,6 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import {
+  DIRECTORY_GEOCODING_LIMITS,
+  directorySyncRequestDeadlines,
+} from "@/lib/company-directory-geocoding-settings";
+
 import { GET as runBookingReminders } from "../booking-reminders/route";
 import { GET as runCompanyDirectoryOfficialFacts } from "../company-directory-official-facts/route";
 import { GET as runCompanyDirectorySync } from "../company-directory-sync/route";
@@ -30,6 +35,7 @@ const OPERATIONS_JOBS = [
 ] as const;
 
 const CHILD_JOB_TIMEOUT_MS = 75_000;
+const OPERATIONS_DEADLINE_BUFFER_MS = 5_000;
 
 function bearerMatches(authorization: string | null, secret: string | undefined) {
   if (!secret) return false;
@@ -51,8 +57,8 @@ function canonicalProductionRequest(request: Request) {
     && ALLOWED_REQUEST_HOSTS.has(url.hostname.toLowerCase());
 }
 
-function childRequest(path: string, secret: string, signal: AbortSignal) {
-  return new Request(new URL(path, PRODUCTION_ORIGIN), {
+function childRequest(path: string, secret: string, signal: AbortSignal, directoryDeadlineAt?: number) {
+  const request = new Request(new URL(path, PRODUCTION_ORIGIN), {
     method: "GET",
     headers: {
       authorization: `Bearer ${secret}`,
@@ -60,24 +66,34 @@ function childRequest(path: string, secret: string, signal: AbortSignal) {
     },
     signal,
   });
+  if (directoryDeadlineAt !== undefined) directorySyncRequestDeadlines.set(request, directoryDeadlineAt);
+  return request;
 }
 
 async function runChildJobWithTimeout(
   job: (typeof OPERATIONS_JOBS)[number],
   secret: string,
+  operationsDeadlineAt: number,
 ) {
+  const startedAt = Date.now();
+  const isDirectorySync = job.name === "company_directory_sync";
+  const timeoutMs = Math.min(
+    operationsDeadlineAt - startedAt,
+    isDirectorySync ? DIRECTORY_GEOCODING_LIMITS.durationSeconds.max * 1_000 : CHILD_JOB_TIMEOUT_MS,
+  );
+  if (timeoutMs <= 0) throw new Error("Operations scheduler time budget exhausted");
   const controller = new AbortController();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
       controller.abort();
-      reject(new Error(`Operations scheduler job timed out after ${CHILD_JOB_TIMEOUT_MS}ms`));
-    }, CHILD_JOB_TIMEOUT_MS);
+      reject(new Error(`Operations scheduler job timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
   });
 
   try {
     return await Promise.race([
-      job.run(childRequest(job.path, secret, controller.signal)),
+      job.run(childRequest(job.path, secret, controller.signal, isDirectorySync ? startedAt + timeoutMs : undefined)),
       timeout,
     ]);
   } finally {
@@ -108,9 +124,10 @@ export async function GET(request: Request) {
     status: number;
   }> = [];
 
+  const operationsDeadlineAt = Date.now() + maxDuration * 1_000 - OPERATIONS_DEADLINE_BUFFER_MS;
   for (const job of OPERATIONS_JOBS) {
     try {
-      const response = await runChildJobWithTimeout(job, childSecret);
+      const response = await runChildJobWithTimeout(job, childSecret, operationsDeadlineAt);
       results.push({
         name: job.name,
         ok: response.ok,

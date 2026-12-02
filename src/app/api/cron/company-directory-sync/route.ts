@@ -8,6 +8,11 @@ import {
 } from "@/lib/company-directory-discovery-queue";
 import { syncCompanyDirectory } from "@/lib/company-directory-engine";
 import { geocodeDirectoryProviderPointsFromScheduler } from "@/lib/company-directory-geocoding";
+import {
+  DIRECTORY_GEOCODING_LIMITS,
+  DIRECTORY_SYNC_DEADLINE_BUFFER_MS,
+  directorySyncRequestDeadlines,
+} from "@/lib/company-directory-geocoding-settings";
 import { revalidatePublishedCompanyDirectoryBatch } from "@/lib/company-directory-published-revalidation";
 import { autoPublishReadyHighConfidenceCompanyDirectoryBatch } from "@/lib/company-directory-ready-auto-publish";
 import { getSql } from "@/lib/db/server";
@@ -18,7 +23,6 @@ export const maxDuration = 60;
 const AUTOMATIC_QUEUE_CRON_BATCH_SIZE = 5;
 const PUBLISHED_REVALIDATION_AUTOMATIC_BATCH_SIZE = 2;
 const AUTOMATIC_QUEUE_HISTORY_PROVIDER = "automatic_queue";
-const AUTOMATIC_QUEUE_DEADLINE_BUFFER_MS = 5_000;
 
 const EMPTY_QUEUE_RESULT = {
   claimed: 0,
@@ -113,9 +117,9 @@ async function revalidatePublishedCompanyDirectorySafely(deadlineAt: number) {
   }
 }
 
-async function geocodePublishedProvidersSafely(deadlineAt: number) {
+async function geocodePublishedProvidersSafely(deadlineAt: number, syncStartedAt: number) {
   try {
-    return await geocodeDirectoryProviderPointsFromScheduler(deadlineAt);
+    return await geocodeDirectoryProviderPointsFromScheduler(deadlineAt, syncStartedAt);
   } catch {
     console.error("Scheduled Directory geocoding failed");
     return { skipped: false, reason: "worker_error" } as const;
@@ -148,9 +152,14 @@ export async function GET(request: Request) {
   const mode = process.env.COMPANY_DIRECTORY_DISCOVERY_MODE?.trim().toLowerCase();
   const automaticQueueStartedAtMs = Date.now();
   const automaticQueueStartedAt = new Date(automaticQueueStartedAtMs).toISOString();
-  const revalidationDeadlineAt = automaticQueueStartedAtMs
-    + maxDuration * 1_000
-    - AUTOMATIC_QUEUE_DEADLINE_BUFFER_MS;
+  const geocodingDeadlineAt = (
+    directorySyncRequestDeadlines.get(request) ?? automaticQueueStartedAtMs + maxDuration * 1_000
+  ) - DIRECTORY_SYNC_DEADLINE_BUFFER_MS;
+  const revalidationDeadlineAt = Math.min(
+    geocodingDeadlineAt,
+    automaticQueueStartedAtMs + DIRECTORY_GEOCODING_LIMITS.durationSeconds.default * 1_000
+      - DIRECTORY_SYNC_DEADLINE_BUFFER_MS,
+  );
 
   try {
     if (mode === "automatic") {
@@ -183,7 +192,7 @@ export async function GET(request: Request) {
         startedAt: automaticQueueStartedAt,
         ...history,
       });
-      const geocoding = await geocodePublishedProvidersSafely(revalidationDeadlineAt);
+      const geocoding = await geocodePublishedProvidersSafely(geocodingDeadlineAt, automaticQueueStartedAtMs);
 
       return NextResponse.json({
         ok: true,

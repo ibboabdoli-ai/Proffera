@@ -283,6 +283,66 @@ describe("Operations scheduler route", () => {
     }
   });
 
+  it.each([
+    { entry: "Operations", earlierJobMs: 0, queueMs: 80_000, runsGeocoding: true },
+    { entry: "Operations", earlierJobMs: 74_000, queueMs: 70_000, runsGeocoding: false },
+    { entry: "direct recovery", earlierJobMs: 0, queueMs: 40_000, runsGeocoding: false },
+  ])("honors the $entry deadline with $queueMs ms of Directory queue work", async ({
+    entry, earlierJobMs, queueMs, runsGeocoding,
+  }) => {
+    vi.useFakeTimers();
+    process.env.COMPANY_DIRECTORY_DISCOVERY_MODE = "automatic";
+    process.env.COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED = "true";
+    process.env.COMPANY_DIRECTORY_GEOCODING_ENABLED = "true";
+    process.env.LANTMATERIET_ADDRESS_API_USERNAME = "test-user";
+    process.env.LANTMATERIET_ADDRESS_API_PASSWORD = "test-password";
+    const emptyQueue = { claimed: 0, processed: 0, published: 0, blocked: 0, errors: 0, errorSummary: "" };
+    const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+    mocks.processBookingReminders.mockImplementation(async () => {
+      await wait(earlierJobMs);
+      return EMPTY_BOOKING_RESULT;
+    });
+    mocks.enrichCompanyDirectoryOfficialFacts.mockImplementation(async () => {
+      await wait(earlierJobMs);
+      return { enriched: 0, failed: 0 };
+    });
+    mocks.autoPublishReadyHighConfidenceCompanyDirectoryBatch.mockResolvedValue({ ...emptyQueue, scanned: 0 });
+    mocks.processNewCompanyDirectoryDiscoveryQueueBatch.mockImplementation(async () => {
+      await wait(queueMs);
+      return emptyQueue;
+    });
+    mocks.processCompanyDirectoryDiscoveryQueue.mockResolvedValue(emptyQueue);
+    mocks.revalidatePublishedCompanyDirectoryBatch.mockResolvedValue({
+      selected: 0, revalidated: 0, movedToReview: 0, errors: 0, errorSummary: "",
+    });
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      if (query.includes("from company_directory_geocoding_settings")) return [{ batch_size: 30, duration_seconds: 120 }];
+      if (query.includes("pg_extension")) return [{ ready: true }];
+      if (query.includes("insert into company_directory_sync_runs") && values.includes("automatic_geocoding")) {
+        return [{ id: "11111111-1111-4111-8111-111111111111" }];
+      }
+      return [];
+    });
+    mocks.getSql.mockReturnValue(sql);
+
+    const responsePromise = entry === "Operations"
+      ? (await loadOperationsRoute()).GET(request("qstash-scheduler-secret"))
+      : (await loadChildRoutes()).directorySync.GET(authorizedChildRequest(
+        "https://www.proffera.se/api/cron/company-directory-sync",
+      ));
+    await vi.advanceTimersByTimeAsync(earlierJobMs * 2 + queueMs + 10);
+    const response = await responsePromise;
+
+    expect(response.status).toBe(200);
+    const runnableQuery = sql.mock.calls.find(([query]) => query.join("?").includes("from runnable_provider"));
+    if (runsGeocoding) {
+      expect(runnableQuery?.at(-1)).toBe(30);
+    } else {
+      expect(runnableQuery).toBeUndefined();
+    }
+  });
+
   it("records a child failure with the child route status and still runs the remaining job", async () => {
     mocks.enrichCompanyDirectoryOfficialFacts.mockRejectedValueOnce(new Error("official facts unavailable"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);

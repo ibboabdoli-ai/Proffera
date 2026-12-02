@@ -21,6 +21,7 @@ import {
   geocodeDirectoryProviderPointsFromScheduler,
   getDirectoryGeocodingStatus,
 } from "@/lib/company-directory-geocoding";
+import { getDirectoryGeocodingSettings } from "@/lib/company-directory-geocoding-settings";
 
 const correctedNoMatch = "lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:no_reference";
 const transientError = "lantmateriet_transient_error_v4_2";
@@ -94,6 +95,8 @@ describe("bounded provider-point geocoding", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ batch_size: 30, duration_seconds: 90 }])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "11111111-1111-4111-8111-111111111111" }])
       .mockResolvedValueOnce([{ ready: true }])
       .mockResolvedValueOnce([])
@@ -103,14 +106,37 @@ describe("bounded provider-point geocoding", () => {
     try {
       await expect(geocodeDirectoryProviderPointsFromScheduler(Date.now() + 40_000))
         .resolves.toEqual({ skipped: true, reason: "already_running" });
-      expect(sql).toHaveBeenCalledTimes(2);
+      expect(sql).toHaveBeenCalledTimes(3);
       await expect(geocodeDirectoryProviderPointsFromScheduler(Date.now() + 40_000))
         .resolves.toEqual({ skipped: false, attempted: 0, geocoded: 0, noMatch: 0, errors: 0, remaining: 1, needsReview: 0 });
-      expect(queryText(sql.mock.calls[3][0])).toContain("on conflict do nothing");
-      expect(queryText(sql.mock.calls[5][0])).toContain("location_updated_at < now() - interval '1 day'");
-      expect(sql.mock.calls[5].at(-1)).toBe(20);
-      expect(queryText(sql.mock.calls[7][0])).toContain("set status = 'completed'");
+      expect(queryText(sql.mock.calls[5][0])).toContain("on conflict do nothing");
+      expect(queryText(sql.mock.calls[7][0])).toContain("location_updated_at < now() - interval '1 day'");
+      expect(sql.mock.calls[7].at(-1)).toBe(30);
+      expect(queryText(sql.mock.calls[9][0])).toContain("set status = 'completed'");
       expect(mocks.getPlatformAdmin).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the existing schedule defaults if the settings table has yet to be migrated", async () => {
+    mocks.getSql.mockReturnValue(vi.fn().mockRejectedValue({ code: "42P01" }));
+
+    await expect(getDirectoryGeocodingSettings())
+      .resolves.toEqual({ batchSize: 20, durationSeconds: 60, available: false });
+  });
+
+  it("uses the saved duration from the start of Directory sync before claiming a run", async () => {
+    vi.stubEnv("COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED", "true");
+    const now = Date.now();
+    const sql = vi.fn().mockResolvedValue([{ batch_size: 30, duration_seconds: 45 }]);
+    mocks.getSql.mockReturnValue(sql);
+
+    try {
+      await expect(geocodeDirectoryProviderPointsFromScheduler(now + 100_000, now - 30_000))
+        .resolves.toEqual({ skipped: true, reason: "insufficient_time" });
+      expect(sql).toHaveBeenCalledTimes(1);
+      expect(queryText(sql.mock.calls[0][0])).toContain("from company_directory_geocoding_settings");
     } finally {
       vi.unstubAllEnvs();
     }

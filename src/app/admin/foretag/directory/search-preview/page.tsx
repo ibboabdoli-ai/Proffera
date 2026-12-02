@@ -4,9 +4,18 @@ import { AlertTriangle, CheckCircle2, Clock3, MapPin, Search, Settings2 } from "
 
 import { requireSuperAdmin } from "@/lib/admin-authorization";
 import { getDirectoryGeocodingStatus } from "@/lib/company-directory-geocoding";
+import {
+  DIRECTORY_GEOCODING_LIMITS,
+  getDirectoryGeocodingSettings,
+  getLatestAutomaticDirectoryGeocodingRun,
+} from "@/lib/company-directory-geocoding-settings";
 import { searchCompanyDirectory } from "@/lib/company-directory-search";
 import { resolveDirectoryServiceQuery } from "@/lib/company-directory-service-taxonomy";
-import { geocodeDirectoryProviderPointsAction, searchDirectoryNearbyAction } from "./actions";
+import {
+  geocodeDirectoryProviderPointsAction,
+  saveAutomaticDirectoryGeocodingSettingsAction,
+  searchDirectoryNearbyAction,
+} from "./actions";
 import { NearbySearchFields } from "./NearbySearchFields";
 import {
   ADMIN_DIRECTORY_NEARBY_COOKIE,
@@ -23,6 +32,7 @@ type PageProps = {
     radius?: string | string[];
     nearby?: string | string[];
     geocode?: string | string[];
+    geocodingSettings?: string | string[];
     attempted?: string | string[];
     geocoded?: string | string[];
     noMatch?: string | string[];
@@ -74,9 +84,11 @@ function SummaryCard({
 /** Renders the internal Directory location-control and search pilot for Super Admins. */
 export default async function DirectorySearchPreviewPage({ searchParams }: PageProps) {
   await requireSuperAdmin();
-  const [params, geocodingStatus, cookieStore] = await Promise.all([
+  const [params, geocodingStatus, automaticSettings, latestAutomaticRun, cookieStore] = await Promise.all([
     searchParams ?? Promise.resolve(undefined),
     getDirectoryGeocodingStatus(),
+    getDirectoryGeocodingSettings().catch(() => null),
+    getLatestAutomaticDirectoryGeocodingRun().catch(() => null),
     cookies(),
   ]);
   const service = firstParam(params?.service) ?? "Rörmokare";
@@ -92,6 +104,7 @@ export default async function DirectorySearchPreviewPage({ searchParams }: PageP
   });
   const { latitude, longitude } = searchMode;
   const geocodeResult = firstParam(params?.geocode) ?? "";
+  const settingsResult = firstParam(params?.geocodingSettings);
   const nearbyAvailable = geocodingStatus.geocoded > 0;
   const nearbyIncomplete = nearbyRequested && !storedCoordinates;
   const nearbyUnavailable = nearbyRequested && !nearbyAvailable;
@@ -146,7 +159,7 @@ export default async function DirectorySearchPreviewPage({ searchParams }: PageP
                 En position räknas som klar först när en entydig SCB-arbetsplatsadress har verifierats exakt mot Lantmäteriet. Registrerad adress eller postadress används inte som ersättning.
               </p>
               <p className="mt-2 max-w-2xl text-xs font-semibold leading-5 text-[#6b766e]">
-                Körningen är manuell och behandlar högst 100 företag per klick inom en begränsad tidsbudget. Ingen cron, backfill eller automatisk körning aktiveras här.
+                Vid manuell verifiering behandlas upp till 100 företag per klick inom en begränsad tidsbudget.
               </p>
             </div>
             <span className="w-fit rounded-full bg-[#edf4ef] px-3 py-1 text-xs font-black text-[#17452f]">
@@ -229,6 +242,68 @@ export default async function DirectorySearchPreviewPage({ searchParams }: PageP
               ) : null}
             </div>
           </div>
+
+          <section id="automatic-geocoding" className="mt-5 scroll-mt-6 rounded-xl border border-black/10 bg-[#fafaf8] p-4">
+            <h3 className="text-base font-black text-[#17201a]">Automatisk verifiering</h3>
+            {automaticSettings?.available ? (
+              <>
+                <p className="mt-1 text-sm text-[#657068]">
+                  Sparade gränser gäller från nästa schemalagda körning. Tidsgränsen räknas från starten av Directory-synken.
+                  Standardvärdena är {DIRECTORY_GEOCODING_LIMITS.batchSize.default} företag och {DIRECTORY_GEOCODING_LIMITS.durationSeconds.default} sekunder.
+                </p>
+                <form action={saveAutomaticDirectoryGeocodingSettingsAction} className="mt-3 flex flex-wrap items-end gap-3">
+                  <label className="grid gap-1 text-sm font-bold text-[#2c392f]">
+                    Företag per körning
+                    <input
+                      type="number"
+                      name="batchSize"
+                      required
+                      min={DIRECTORY_GEOCODING_LIMITS.batchSize.min}
+                      max={DIRECTORY_GEOCODING_LIMITS.batchSize.max}
+                      defaultValue={automaticSettings.batchSize}
+                      className="min-h-11 w-40 rounded-xl border border-black/10 bg-white px-3 font-medium"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm font-bold text-[#2c392f]">
+                    Tidsgräns i sekunder
+                    <input
+                      type="number"
+                      name="durationSeconds"
+                      required
+                      min={DIRECTORY_GEOCODING_LIMITS.durationSeconds.min}
+                      max={DIRECTORY_GEOCODING_LIMITS.durationSeconds.max}
+                      defaultValue={automaticSettings.durationSeconds}
+                      className="min-h-11 w-40 rounded-xl border border-black/10 bg-white px-3 font-medium"
+                    />
+                  </label>
+                  <button type="submit" className="min-h-11 rounded-xl bg-[#173e2b] px-4 text-sm font-black text-white">
+                    Spara inställningar
+                  </button>
+                </form>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-[#657068]">Inställningarna är för närvarande otillgängliga.</p>
+            )}
+            {settingsResult === "saved" ? (
+              <p role="status" className="mt-2 text-sm font-semibold text-[#17452f]">Inställningarna har sparats.</p>
+            ) : null}
+            {settingsResult === "invalid" || settingsResult === "failed" ? (
+              <p role="alert" className="mt-2 text-sm font-semibold text-[#8a2b20]">
+                {settingsResult === "invalid" ? "Ange heltal inom fältens gränser." : "Det gick inte att spara inställningarna."}
+              </p>
+            ) : null}
+            {latestAutomaticRun ? (
+              <p className="mt-3 text-sm text-[#465149]">
+                <strong>Senaste automatiska start</strong>{" · "}
+                {new Intl.DateTimeFormat("sv-SE", {
+                  dateStyle: "short", timeStyle: "short", timeZone: "Europe/Stockholm",
+                }).format(latestAutomaticRun.startedAt)}{" · "}
+                {latestAutomaticRun.status === "completed"
+                  ? `${latestAutomaticRun.attempted} kontrollerade · ${latestAutomaticRun.verified} klara · ${latestAutomaticRun.needsReview} behöver granskas · ${latestAutomaticRun.errors} fel · ${latestAutomaticRun.durationSeconds ?? "–"} sek`
+                  : latestAutomaticRun.status === "running" ? "Pågår" : "Avslutades utan resultat"}
+              </p>
+            ) : null}
+          </section>
 
           <details className="mt-5 rounded-xl border border-black/5 bg-[#fafaf8] px-4 py-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-black uppercase tracking-[0.12em] text-[#607066]">
