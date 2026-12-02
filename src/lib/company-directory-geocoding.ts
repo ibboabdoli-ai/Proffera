@@ -4,6 +4,11 @@ import {
   resolveCompanyDirectoryCanonicalWorkplaceAddress,
   type DirectoryPublicAddress,
 } from "@/lib/company-directory-scb-address";
+import {
+  AUTOMATIC_DIRECTORY_GEOCODING_PROVIDER,
+  DIRECTORY_SYNC_DEADLINE_BUFFER_MS,
+  getDirectoryGeocodingSettings,
+} from "@/lib/company-directory-geocoding-settings";
 import { getPlatformAdmin } from "@/lib/platform-admin";
 import { getSql } from "@/lib/db/server";
 
@@ -30,11 +35,9 @@ const GEOCODING_ACTION_BUDGET_MS = 240_000;
 const GEOCODING_FINAL_COUNTS_RESERVE_MS = 10_000;
 const UPSTREAM_REQUEST_TIMEOUT_MS = 12_000;
 const FETCH_DEADLINE_GUARD_MS = 1_000;
-const SCHEDULED_GEOCODING_BATCH_SIZE = 20;
 const SCHEDULED_GEOCODING_MIN_BUDGET_MS = 20_000;
 const SCHEDULED_GEOCODING_HISTORY_RESERVE_MS = 3_000;
 const SCHEDULED_GEOCODING_FINAL_COUNTS_RESERVE_MS = 5_000;
-const SCHEDULED_GEOCODING_PROVIDER = "automatic_geocoding";
 export const DIRECTORY_PROVIDER_GEOCODING_MAX_BATCH = 100;
 
 export const DIRECTORY_GEOCODING_PILOT_ORGS = [
@@ -1198,11 +1201,22 @@ export async function geocodeDirectoryProviderPointsFromAdmin(
 }
 
 /** The authenticated Directory sync route calls this after its existing work has finished. */
-export async function geocodeDirectoryProviderPointsFromScheduler(deadlineAt: number) {
+export async function geocodeDirectoryProviderPointsFromScheduler(
+  latestDeadlineAt: number,
+  syncStartedAt = Date.now(),
+) {
   if (process.env.COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED !== "true") {
     return { skipped: true, reason: "disabled" } as const;
   }
   if (!getGeocodingConfig().configured) return { skipped: true, reason: "not_configured" } as const;
+  if (latestDeadlineAt - Date.now() < SCHEDULED_GEOCODING_MIN_BUDGET_MS) {
+    return { skipped: true, reason: "insufficient_time" } as const;
+  }
+  const settings = await getDirectoryGeocodingSettings();
+  const deadlineAt = Math.min(
+    latestDeadlineAt,
+    syncStartedAt + settings.durationSeconds * 1_000 - DIRECTORY_SYNC_DEADLINE_BUFFER_MS,
+  );
   if (deadlineAt - Date.now() < SCHEDULED_GEOCODING_MIN_BUDGET_MS) {
     return { skipped: true, reason: "insufficient_time" } as const;
   }
@@ -1214,12 +1228,12 @@ export async function geocodeDirectoryProviderPointsFromScheduler(deadlineAt: nu
     update company_directory_sync_runs
     set status = 'failed', completed_at = now(), error_count = 1,
         error_summary = 'Scheduled geocoding run expired'
-    where provider = ${SCHEDULED_GEOCODING_PROVIDER}
+    where provider = ${AUTOMATIC_DIRECTORY_GEOCODING_PROVIDER}
       and status = 'running' and started_at < now() - interval '10 minutes'
   `;
   const [run] = await sql`
     insert into company_directory_sync_runs (provider, status)
-    values (${SCHEDULED_GEOCODING_PROVIDER}, 'running')
+    values (${AUTOMATIC_DIRECTORY_GEOCODING_PROVIDER}, 'running')
     on conflict do nothing
     returning id::text
   `;
@@ -1228,7 +1242,7 @@ export async function geocodeDirectoryProviderPointsFromScheduler(deadlineAt: nu
   let result: DirectoryGeocodingBatchResult;
   try {
     result = await geocodeDirectoryProviderPoints(
-      SCHEDULED_GEOCODING_BATCH_SIZE,
+      settings.batchSize,
       deadlineAt - SCHEDULED_GEOCODING_HISTORY_RESERVE_MS,
       true,
     );

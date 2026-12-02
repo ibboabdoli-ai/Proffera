@@ -180,6 +180,7 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
     const savedIds: string[] = [];
     const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = normalizeQuery(strings);
+      if (query.includes("from company_directory_geocoding_settings")) return [];
       if (query.includes("insert into company_directory_sync_runs")) return [{ id: PROFILE_ID }];
       if (query.startsWith("update company_directory_sync_runs")) return [];
       if (query.includes("pg_extension")) return [{ ready: true }];
