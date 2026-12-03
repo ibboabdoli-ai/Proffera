@@ -87,6 +87,9 @@ export default async function DirectoryLogosPage({ searchParams }: {
                     <input className={fieldClass} name="credit" maxLength={140} />
                   </label>
                 </div>
+                <label className="flex items-center gap-2 text-sm text-body">
+                  <input type="checkbox" name="confirmCompanyLogo" required /> Jag har kontrollerat att logotypen tillhör företaget
+                </label>
                 <div className="flex flex-wrap gap-3">
                   <button className={buttonClass} name="decision" value="approve">Publicera godkänd logotyp</button>
                   <button className="rounded-lg border border-line px-4 py-2 text-sm font-bold text-body" name="decision" value="reject" formNoValidate>Avvisa förslaget</button>

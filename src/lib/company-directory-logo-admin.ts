@@ -106,10 +106,14 @@ export async function findDirectoryLogoCandidates(adminId: string, restart: bool
 
         if (candidate) {
           const [saved] = await sql`
-            with saved as (
+            with active_run as materialized (
+              select id from company_directory_sync_runs
+              where id = ${run.id}::uuid and status = 'running'
+              for update
+            ), saved as (
               insert into company_directory_media (profile_id, media_kind, source_type, source_url, attribution)
               select profile.id, 'logo', 'external_reference', ${candidate.imageUrl}, ${candidate.evidenceUrl}
-              from company_directory_profiles profile
+              from company_directory_profiles profile cross join active_run
               where profile.id = ${profile.id}::uuid and profile.publication_status = 'published'
                 and profile.country_code = 'SE' and profile.organization_kind = 'juridical_person'
                 and profile.organization_number = ${profile.organization_number}
@@ -183,12 +187,14 @@ export async function reviewDirectoryLogoCandidate(adminId: string, form: FormDa
   const credit = String(form.get("credit") ?? "").trim();
   const file = form.get("logo");
   if ((rights !== "owner_confirmed" && rights !== "licensed") || !evidence || evidence.length > 240
-    || credit.length > 140 || !(file instanceof File) || !file.size || file.size > MAX_LOGO_BYTES) return { status: "invalid" } as const;
+    || form.get("confirmCompanyLogo") !== "on" || credit.length > 140
+    || !(file instanceof File) || !file.size || file.size > MAX_LOGO_BYTES) return { status: "invalid" } as const;
   const mime = await detectRestaurantImageMime(file);
   if (!mime) return { status: "invalid" } as const;
 
   const [candidate] = await sql`
-    select profile.id::text as profile_id, profile.public_slug, profile.updated_at::text as profile_version
+    select profile.id::text as profile_id, profile.public_slug, profile.updated_at::text as profile_version,
+      media.updated_at::text as media_version
     from company_directory_media media join company_directory_profiles profile on profile.id = media.profile_id
     where media.id = ${id}::uuid and media.publication_status = 'pending' and media.media_kind = 'logo'
       and media.source_type = 'external_reference' and media.license_status = 'unknown'
@@ -205,31 +211,59 @@ export async function reviewDirectoryLogoCandidate(adminId: string, form: FormDa
   const blob = await put(`directory/logos/${id}.${extension}`, file, {
     access: "public", addRandomSuffix: true, contentType: mime,
   });
-  const [published] = await sql`
-    with reviewed as (
-      update company_directory_media media set
-        public_url = ${blob.url}, publication_status = 'published', license_status = ${rights},
-        is_actual_business_media = true, rights_confirmed_at = now(), updated_at = now(),
-        attribution = ${credit}
-      from company_directory_profiles profile
-      where media.id = ${id}::uuid and media.profile_id = profile.id
-        and media.publication_status = 'pending' and media.media_kind = 'logo'
-        and media.source_type = 'external_reference' and media.license_status = 'unknown'
-        and profile.updated_at::text = ${candidate.profile_version}
-        and profile.country_code = 'SE' and profile.publication_status = 'published'
-        and profile.organization_kind = 'juridical_person' and profile.claimed_workspace_id is null
-        and profile.is_active and not profile.privacy_blocked and profile.auto_public_eligible
-        and not exists (
-          select 1 from company_directory_media existing where existing.profile_id = profile.id
-            and existing.publication_status = 'published' and existing.is_actual_business_media
-        )
-      returning media.id, media.profile_id
-    )
-    insert into admin_audit_logs (admin_user_id, action, reason, new_value)
-    select ${adminId}, 'directory_logo.published', ${evidence},
-      jsonb_build_object('mediaId', id, 'profileId', profile_id, 'licenseStatus', ${rights}::text)
-    from reviewed returning id
-  `;
+  let published: boolean;
+  try {
+    const [saved] = await sql`
+      with eligible_profile as materialized (
+        select id from company_directory_profiles
+        where id = ${candidate.profile_id}::uuid and updated_at::text = ${candidate.profile_version}
+          and country_code = 'SE' and publication_status = 'published'
+          and organization_kind = 'juridical_person' and claimed_workspace_id is null
+          and is_active and not privacy_blocked and auto_public_eligible
+        for update
+      ), reviewed as (
+        update company_directory_media media set
+          public_url = ${blob.url}, publication_status = 'published', license_status = ${rights},
+          is_actual_business_media = true, rights_confirmed_at = now(), updated_at = clock_timestamp(),
+          attribution = ${credit}
+        from eligible_profile profile
+        where media.id = ${id}::uuid and media.profile_id = profile.id
+          and media.updated_at::text = ${candidate.media_version}
+          and media.publication_status = 'pending' and media.media_kind = 'logo'
+          and media.source_type = 'external_reference' and media.license_status = 'unknown'
+          and not exists (
+            select 1 from company_directory_media existing where existing.profile_id = profile.id
+              and existing.publication_status = 'published' and existing.is_actual_business_media
+          )
+        returning media.id, media.profile_id
+      )
+      insert into admin_audit_logs (admin_user_id, action, reason, new_value)
+      select ${adminId}, 'directory_logo.published', ${evidence},
+        jsonb_build_object('mediaId', id, 'profileId', profile_id, 'licenseStatus', ${rights}::text)
+      from reviewed returning id
+    `;
+    published = Boolean(saved);
+  } catch (error) {
+    // A lost response can follow a commit. Retire this version before checking
+    // whether the upload is safe to remove, so a delayed write cannot use it.
+    await sql`
+      update company_directory_media
+      set updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
+      where id = ${id}::uuid and updated_at::text = ${candidate.media_version}
+        and publication_status = 'pending'
+    `;
+    const [current] = await sql`
+      select public_url, publication_status, updated_at::text as media_version
+      from company_directory_media where id = ${id}::uuid
+    `;
+    published = current?.public_url === blob.url && current.publication_status === "published";
+    if (!published) {
+      if (!current || current.publication_status !== "pending" || current.media_version !== candidate.media_version) {
+        await discardUnreferencedLogo(blob.url);
+      }
+      throw error;
+    }
+  }
   if (!published) {
     await discardUnreferencedLogo(blob.url);
     return { status: "stale" } as const;

@@ -18,7 +18,7 @@ type ScrapeResponse = {
     markdown?: unknown;
     links?: unknown;
     branding?: { images?: { logo?: unknown }; logo?: unknown };
-    metadata?: { sourceURL?: unknown; url?: unknown; statusCode?: number };
+    metadata?: { sourceURL?: unknown; url?: unknown; statusCode?: number; title?: unknown };
   };
 };
 
@@ -39,7 +39,7 @@ function safeHttpsUrl(value: unknown, base?: URL) {
       || !host.includes(".") || isIP(host) || /\.(?:localhost|local|internal|test|invalid|example)$/.test(host)
     ) return null;
     url.hash = "";
-    return url;
+    return url.href.length <= 2000 ? url : null;
   } catch {
     return null;
   }
@@ -59,6 +59,18 @@ function companySite(value: unknown) {
     return null;
   }
   return url;
+}
+
+function brandText(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function companyBrandMatches(name: string, data: ScrapeResponse["data"]) {
+  const companyBrand = brandText(name).replace(/\s+(?:ab|aktiebolag|hb|kb)$/, "");
+  if (companyBrand.length < 3) return false;
+  const title = typeof data?.metadata?.title === "string" ? data.metadata.title : "";
+  const heading = typeof data?.markdown === "string" ? data.markdown.match(/^#\s+([^\n]+)/m)?.[1] ?? "" : "";
+  return [title, heading].some((text) => (" " + brandText(text) + " ").includes(" " + companyBrand + " "));
 }
 
 function showsOrganizationNumber(markdown: unknown, number: string) {
@@ -128,9 +140,9 @@ export async function discoverDirectoryLogo(company: DirectoryLogoCompany, key: 
 
   for (const site of sites) {
     const page = await scrapeCompanyPage(new URL(site.origin), ["branding", "markdown", "links"], key, signal);
-    if (!page) continue;
+    if (!page || !companyBrandMatches(name, page.data)) continue;
     const image = safeHttpsUrl(page.data?.branding?.images?.logo ?? page.data?.branding?.logo, page.url);
-    if (!image) continue;
+    if (!image || siteHost(image) !== siteHost(page.url)) continue;
     if (showsOrganizationNumber(page.data?.markdown, organizationNumber)) {
       return { imageUrl: image.href, evidenceUrl: page.url.href };
     }

@@ -21,7 +21,9 @@ const profile = {
   id: profileId, public_slug: "example-ab", organization_number: "5590000001",
   legal_name: "Example AB", city: "Södertälje", website_url: "",
 };
-const candidate = { profile_id: profileId, public_slug: profile.public_slug, profile_version: "current" };
+const candidate = {
+  profile_id: profileId, public_slug: profile.public_slug, profile_version: "current", media_version: "pending-1",
+};
 const blobUrl = "https://example.public.blob.vercel-storage.com/directory/logo.png";
 
 function reviewForm() {
@@ -30,6 +32,7 @@ function reviewForm() {
   form.set("decision", "approve");
   form.set("rights", "owner_confirmed");
   form.set("rightsEvidence", "Owner approval, reference 123");
+  form.set("confirmCompanyLogo", "on");
   form.set("logo", new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)], "logo.png"));
   return form;
 }
@@ -79,7 +82,9 @@ describe("Company Directory logo review", () => {
     });
     const [query, ...values] = mocks.sql.mock.calls[1];
     expect(query.join("?")).toContain("media.publication_status = 'pending'");
-    expect(query.join("?")).toContain("profile.updated_at::text = ?");
+    expect(query.join("?")).toContain("with eligible_profile as materialized");
+    expect(query.join("?")).toContain("for update");
+    expect(query.join("?")).toContain("media.updated_at::text = ?");
     expect(query.join("?")).toContain("insert into admin_audit_logs");
     expect(values).toEqual(expect.arrayContaining([blobUrl, "admin-id", "owner_confirmed", "Owner approval, reference 123"]));
     expect(mocks.del).not.toHaveBeenCalled();
@@ -89,6 +94,34 @@ describe("Company Directory logo review", () => {
     mocks.sql.mockResolvedValueOnce([candidate]);
     mocks.getPublicDirectoryBusiness.mockResolvedValue(null);
     await expect(reviewDirectoryLogoCandidate("admin-id", reviewForm())).resolves.toEqual({ status: "stale" });
+    expect(mocks.put).not.toHaveBeenCalled();
+  });
+
+  it("keeps the approved blob when the database committed before the response was lost", async () => {
+    mocks.sql.mockResolvedValueOnce([candidate]).mockRejectedValueOnce(new Error("response lost"))
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([{ public_url: blobUrl, publication_status: "published", media_version: "next" }]);
+    mocks.getPublicDirectoryBusiness.mockResolvedValue({ id: profileId });
+    mocks.put.mockResolvedValue({ url: blobUrl });
+
+    await expect(reviewDirectoryLogoCandidate("admin-id", reviewForm())).resolves.toMatchObject({ status: "published" });
+    expect(mocks.del).not.toHaveBeenCalled();
+  });
+
+  it("retires the pending version before removing a blob from an uncommitted attempt", async () => {
+    mocks.sql.mockResolvedValueOnce([candidate]).mockRejectedValueOnce(new Error("response lost"))
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([{ public_url: "", publication_status: "pending", media_version: "pending-2" }]);
+    mocks.getPublicDirectoryBusiness.mockResolvedValue({ id: profileId });
+    mocks.put.mockResolvedValue({ url: blobUrl });
+
+    await expect(reviewDirectoryLogoCandidate("admin-id", reviewForm())).rejects.toThrow("response lost");
+    expect(mocks.sql.mock.calls[2][0].join("?")).toContain("set updated_at = greatest(clock_timestamp()");
+    expect(mocks.del).toHaveBeenCalledExactlyOnceWith(blobUrl);
+  });
+
+  it("requires the reviewer to confirm that the file belongs to this company", async () => {
+    const form = reviewForm();
+    form.delete("confirmCompanyLogo");
+    await expect(reviewDirectoryLogoCandidate("admin-id", form)).resolves.toEqual({ status: "invalid" });
     expect(mocks.put).not.toHaveBeenCalled();
   });
 

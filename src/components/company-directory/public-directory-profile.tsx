@@ -70,8 +70,9 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
   const lastChecked = business.lastCheckedAt
     ? new Intl.DateTimeFormat(locale === "en" ? "en-SE" : "sv-SE", { dateStyle: "medium", timeZone: "Europe/Stockholm" }).format(new Date(business.lastCheckedAt))
     : t.synced;
-  const media = business.media?.isActualBusinessMedia && business.media.url ? business.media : null;
-  const logo = media && (media.kind === "logo" || profile.presentation.media?.role === "logo") ? media : null;
+  const presentationMedia = profile.presentation.media;
+  const media = presentationMedia?.url && presentationMedia.role !== "illustration" ? presentationMedia : null;
+  const logo = media?.role === "logo" ? media : null;
   const photo = logo ? null : media;
   const illustrativePhoto = !photo ? serviceCategoryPhoto(business.categorySlug, extras.services[0]?.slug) : null;
   const profilePath = `${profileBase}/${encodeURIComponent(business.slug)}`;

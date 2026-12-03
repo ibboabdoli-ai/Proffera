@@ -92,7 +92,7 @@ function extras() {
   };
 }
 
-function claimedSql() {
+function claimedSql(logoOnly = false) {
   return vi.fn(async (strings: TemplateStringsArray) => {
     const query = strings.join(" ");
     if (query.includes("from company_directory_profiles profile")) {
@@ -105,8 +105,8 @@ function claimedSql() {
         company_name: "Owner Brand",
         business_intro: "Owner introduction",
         logo_url: "/owner/logo.png",
-        hero_image_url: "/owner/hero.jpg",
-        featured_media_url: "/owner/featured.jpg",
+        hero_image_url: logoOnly ? "" : "/owner/hero.jpg",
+        featured_media_url: logoOnly ? "" : "/owner/featured.jpg",
       }];
     }
     if (query.includes("from workspace_services service")) {
@@ -179,6 +179,19 @@ describe("single-profile BusinessProfile resolver", () => {
     expect(view?.extras.reputation?.verifiedReviews).toBe(8);
     expect(view?.profile.capabilities.richWebsite).toBe(false);
     expect(view?.profile.capabilities.onlineBooking).toBe(false);
+  });
+
+  it("exposes the linked owner's logo in the public view and SEO when both logos are present", async () => {
+    const business = publicBusiness("claimed");
+    business.media = { ...business.media, kind: "logo", url: "/directory/previous-logo.png" };
+    mocks.getPublicDirectoryBusinessForRequest.mockResolvedValue(business);
+    mocks.getSql.mockReturnValue(claimedSql(true));
+    mocks.getWorkspaceDirectoryPublicAccessForWorkspaces.mockResolvedValue(new Map());
+
+    const view = await getPublicBusinessProfileViewForRequest("official-company-ab");
+    expect(view?.profile.presentation.media).toMatchObject({ role: "logo", url: "/owner/logo.png" });
+    expect(view?.business.media?.url).toBe("/owner/logo.png");
+    expect((await getSeoBusinessProjection("official-company-ab"))?.mediaUrl).toBe("/owner/logo.png");
   });
 
   it("keeps an unclaimed profile on official data and never asks for Workspace entitlements", async () => {

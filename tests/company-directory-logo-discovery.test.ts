@@ -20,7 +20,7 @@ function envelope(data: object) {
 
 function homepage(markdown: string, links: string[] = []) {
   return envelope({
-    metadata: { url: site }, markdown, links,
+    metadata: { url: site, title: "Example Elektriker – Södertälje" }, markdown, links,
     branding: { images: { logo: "/assets/logo.png", favicon: "/favicon.ico" } },
   });
 }
@@ -68,8 +68,24 @@ describe("Company Directory logo candidates", () => {
 
   it("requires a logo and never uses a favicon as the company mark", async () => {
     fetchMock.mockResolvedValueOnce(envelope({
-      metadata: { url: site }, markdown: "Org.nr: 559000-0001",
+      metadata: { url: site, title: "Example Elektriker" }, markdown: "Org.nr: 559000-0001",
       branding: { images: { favicon: `${site}favicon.ico` } },
+    }));
+    await expect(discoverDirectoryLogo({ ...company, website: site }, "test-key", AbortSignal.timeout(1000))).resolves.toBeNull();
+  });
+
+  it("rejects shared website branding even when the business number appears on the page", async () => {
+    fetchMock.mockResolvedValueOnce(envelope({
+      metadata: { url: site, title: "Södertälje business listings" }, markdown: "Org.nr: 559000-0001",
+      branding: { images: { logo } },
+    }));
+    await expect(discoverDirectoryLogo({ ...company, website: site }, "test-key", AbortSignal.timeout(1000))).resolves.toBeNull();
+  });
+
+  it("rejects an off-site logo even on a matching company website", async () => {
+    fetchMock.mockResolvedValueOnce(envelope({
+      metadata: { url: site, title: "Example Elektriker" }, markdown: "Org.nr: 559000-0001",
+      branding: { images: { logo: "https://other-company.se/logo.png" } },
     }));
     await expect(discoverDirectoryLogo({ ...company, website: site }, "test-key", AbortSignal.timeout(1000))).resolves.toBeNull();
   });
