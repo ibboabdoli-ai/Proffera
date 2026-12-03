@@ -179,6 +179,7 @@ export function PublicDirectoryResults({
           const profileMedia = result.profile?.media;
           const trustedCardMedia = profileMedia
             && profileMedia.role !== "illustration"
+            && profileMedia.role !== "logo"
             && (profileMedia.kind === "image" || profileMedia.kind === "photo" || profileMedia.kind === "logo")
             ? profileMedia
             : null;
@@ -203,6 +204,9 @@ export function PublicDirectoryResults({
                 />
                 <span className={styles.logoFloat}>
                   <MarketplaceCompanyLogo name={result.companyName} url={logoUrl} size="sm" />
+                  {profileMedia?.role === "logo" && logoUrl === profileMedia.url && profileMedia.attribution ? (
+                    <small className="block max-w-40 break-words rounded-md bg-surface px-1 text-[10px] leading-tight text-body">{profileMedia.attribution}</small>
+                  ) : null}
                 </span>
                 {!trustedCardMedia ? (
                   <span className={styles.illustrationBadge}>{t.illustration}</span>

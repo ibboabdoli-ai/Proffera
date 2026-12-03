@@ -293,6 +293,23 @@ describe("BusinessProfilePolicy", () => {
     });
   });
 
+  it("projects an approved directory logo on the search card and preserves the verified owner's logo", () => {
+    const directoryLogo = {
+      url: "/directory/approved-logo.png", kind: "logo", attribution: "Example AB", isActualBusinessMedia: true,
+    };
+    const unclaimed = input();
+    unclaimed.official.media = directoryLogo;
+    expect(projectBusinessProfileSearchCard(resolveBusinessProfilePolicy(unclaimed))).toMatchObject({
+      logoUrl: directoryLogo.url,
+      media: { role: "logo", attribution: "Example AB" },
+    });
+
+    const claimed = claimedInput();
+    claimed.official.media = directoryLogo;
+    claimed.owner = { ...claimed.owner!, heroImageUrl: "", featuredMediaUrl: "" };
+    expect(projectBusinessProfileSearchCard(resolveBusinessProfilePolicy(claimed)).logoUrl).toBe("/owner/logo.png");
+  });
+
   it("keeps SearchCard and SEO public-safe while MarketplaceProvider retains matching-only operational signals", () => {
     const profile = resolveBusinessProfilePolicy(claimedInput(true));
     const card = projectBusinessProfileSearchCard(profile);
