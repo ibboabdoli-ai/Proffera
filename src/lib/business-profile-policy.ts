@@ -369,17 +369,17 @@ function resolveMedia(
   }
 
   const directoryMediaUrl = text(official.media?.url);
-  if (directoryMediaUrl && official.media?.isActualBusinessMedia) {
+  const logo = ownerBound ? text(owner?.logoUrl) : "";
+  if (directoryMediaUrl && official.media?.isActualBusinessMedia && (official.media.kind !== "logo" || !logo)) {
     return {
       url: directoryMediaUrl,
-      role: "business_photo",
+      role: official.media.kind === "logo" ? "logo" : "business_photo",
       source: "proffera",
       kind: text(official.media.kind) || "image",
       attribution: text(official.media.attribution),
     };
   }
 
-  const logo = ownerBound ? text(owner?.logoUrl) : "";
   if (logo) {
     return { url: logo, role: "logo", source: "owner", kind: "image", attribution: "" };
   }

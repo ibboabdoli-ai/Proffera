@@ -249,7 +249,7 @@ async function hydrateSearchCards(
           from company_directory_media media
           where media.profile_id = profile.id
             and media.publication_status = 'published'
-          order by media.is_primary desc, media.is_actual_business_media desc, media.created_at desc
+          order by media.is_actual_business_media desc, media.is_primary desc, media.created_at desc
           limit 1
         ) directory_media on true
         where profile.is_active = true
@@ -405,7 +405,7 @@ async function hydrateSearchCards(
       const projected = projectBusinessProfileSearchCard(resolved);
       cards.set(result.id, {
         ...projected,
-        logoUrl: ownerBound ? text(context.logo_url) : projected.logoUrl,
+        logoUrl: (ownerBound ? text(context.logo_url) : "") || projected.logoUrl,
       });
     }
 
