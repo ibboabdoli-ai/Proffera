@@ -65,7 +65,10 @@ async function cancelBooking(formData: FormData) {
   if (!isCustomerPortalHostAllowedForWorkspace(
     (await headers()).get("host"), presentation?.workspaceSlug, presentation?.publicBookingSlug, process.env.VERCEL_ENV,
   )) notFound();
-  const result = await cancelCustomerCalendarBooking(token, id, language, String(formData.get("revision") ?? ""));
+  const revision = String(formData.get("revision") ?? "");
+  const result = revision
+    ? await cancelCustomerCalendarBooking(token, id, language, revision)
+    : await cancelCustomerCalendarBooking(token, id, language);
   if (result.ok) redirect(portalHref(token, language, { cancelled: "1" }));
   const unavailable = presentation?.workspaceSlug === "makeup-by-maria"
     && process.env.VERCEL_ENV === "production" && result.error === "not_allowed";

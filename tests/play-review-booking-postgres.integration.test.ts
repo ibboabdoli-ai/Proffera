@@ -33,7 +33,7 @@ describe.skipIf(!run)("isolated PostgreSQL review booking lifecycle", () => {
 
   beforeAll(async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    docker("run", "--rm", "-d", "--name", container, "-e", "POSTGRES_PASSWORD=test", "-p", "127.0.0.1::5432", "postgres:16-alpine");
+    docker("run", "--rm", "-d", "--name", container, "-e", "POSTGRES_PASSWORD=test", "-p", "127.0.0.1::5432", "postgis/postgis:16-3.5-alpine");
     const port = docker("port", container, "5432/tcp").match(/:(\d+)/)?.[1];
     if (!port) throw new Error("Missing isolated PostgreSQL port");
     const connectionString = `postgres://postgres:test@127.0.0.1:${port}/postgres`;
