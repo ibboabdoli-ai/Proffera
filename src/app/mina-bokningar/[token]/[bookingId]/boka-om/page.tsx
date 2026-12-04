@@ -97,6 +97,7 @@ export default async function ReschedulePage({ params, searchParams }: PageProps
 
   const booking = await getRescheduleBooking(token, bookingId);
   if (!booking) notFound();
+  const revision = booking.revision;
 
   const mariaWorkspace = presentation?.workspaceSlug === "makeup-by-maria"
     && presentation.publicBookingSlug === "makeup-by-maria";
@@ -147,7 +148,7 @@ export default async function ReschedulePage({ params, searchParams }: PageProps
       (await headers()).get("host"), currentPresentation?.workspaceSlug, currentPresentation?.publicBookingSlug, process.env.VERCEL_ENV,
     )) notFound();
     const currentLanguage = resolveCustomerPortalLanguage(language, currentPresentation);
-    const result = await rescheduleCustomerBooking(token, bookingId, startsAtLocal, currentLanguage);
+    const result = await rescheduleCustomerBooking(token, bookingId, startsAtLocal, currentLanguage, revision);
     const langSuffix = `&lang=${currentLanguage}`;
     if (!result.ok) {
       const date = startsAtLocal.slice(0, 10);

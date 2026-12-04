@@ -5,6 +5,7 @@ import { neon } from "@neondatabase/serverless";
 import { sendBookingChangeEmails } from "@/features/email/booking-change-email";
 import { verifyCustomerCalendarToken } from "@/lib/customer-calendar";
 import { resolveDatabaseUrl } from "@/lib/db/database-url";
+import { changeReviewBooking, getReviewBookingState } from "@/lib/play-review-booking-state";
 import { rescheduleMariaCustomerBooking } from "@/lib/maria-customer-reschedule";
 import { parseLocalDateTime, resolveBookingTimeZone, validatePublicBookingPolicy } from "@/lib/public-booking-policy";
 
@@ -21,11 +22,19 @@ export type RescheduleBookingData = {
   timeZone: string;
   /** Whether the existing Maria service still permits rescheduling. */
   serviceRescheduleAvailable?: boolean;
+  revision?: string;
 };
 
 export async function getRescheduleBooking(token: string, bookingId: string): Promise<RescheduleBookingData | null> {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "booking-management");
   if (!payload || !connectionString || !/^[0-9a-f-]{36}$/i.test(bookingId)) return null;
+  if (payload.reviewBookingId) {
+    if (payload.reviewBookingId !== bookingId) return null;
+    const booking = await getReviewBookingState();
+    if (!booking || booking.status !== "requested" || Date.parse(booking.startsAt) <= Date.now()) return null;
+    return { id: booking.id, service: booking.service, status: booking.status, startsAt: booking.startsAt,
+      endsAt: booking.endsAt, revision: booking.revision, timeZone: "Europe/Stockholm", staffId: null, staffName: null };
+  }
   const sql = neon(connectionString);
   const rows = await sql`
     select
@@ -78,14 +87,20 @@ export async function rescheduleCustomerBooking(
   bookingId: string,
   startsAtLocal: string,
   language: "sv" | "en" | "ar",
+  revision?: string,
 ) {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "booking-management");
   if (!payload || !connectionString || !/^[0-9a-f-]{36}$/i.test(bookingId)) {
     return { ok: false as const, error: "invalid" };
   }
 
   const local = parseLocalDateTime(startsAtLocal);
   if (!local) return { ok: false as const, error: "time" };
+  if (payload.reviewBookingId) {
+    const ok = payload.reviewBookingId === bookingId && revision
+      && await changeReviewBooking({ kind: "move", localTime: startsAtLocal, revision });
+    return ok ? { ok: true as const } : { ok: false as const, error: "conflict" };
+  }
 
   const sql = neon(connectionString);
   const rows = await sql`
