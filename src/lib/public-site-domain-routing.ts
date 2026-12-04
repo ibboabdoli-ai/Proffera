@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { hasWorkspaceFeatureAccessForWorkspace } from "@/lib/workspace-feature-entitlement-db";
 import {
   hostnameFromHostHeader,
@@ -49,6 +50,7 @@ export async function resolvePublicCustomDomain(
     if (rows.length !== 1) return null;
 
     const workspaceId = String(rows[0]?.workspace_id ?? "");
+    if (isPlayReviewWorkspace(workspaceId)) return null;
     const workspaceSlug = String(rows[0]?.workspace_slug ?? "").trim();
     const bookingSlug = String(rows[0]?.public_booking_slug ?? "").trim();
     const publicHomeMode = rows[0]?.public_home_mode === "website" ? "website" as const : "booking" as const;

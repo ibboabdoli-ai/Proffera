@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getStripeClient } from "@/lib/stripe";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { hasWorkspaceFeature } from "@/lib/workspace-entitlements";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
 import { ensureWorkspaceStripeConnectAccount } from "@/lib/workspace-payments-db";
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
     return NextResponse.redirect(paymentsUrl(requestUrl.origin, locale, "locked"), 303);
   }
 
+  if (isPlayReviewWorkspace(access.workspaceId)) {
+    return NextResponse.redirect(paymentsUrl(requestUrl.origin, locale, "preview"), 303);
+  }
   const stripe = getStripeClient();
   if (!stripe) {
     return NextResponse.redirect(paymentsUrl(requestUrl.origin, locale, "unconfigured"), 303);

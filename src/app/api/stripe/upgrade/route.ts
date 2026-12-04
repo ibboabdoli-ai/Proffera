@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getStripeClient, getStripePriceIdForPlan } from "@/lib/stripe";
 import { syncWorkspaceSubscription } from "@/lib/workspace-billing";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return jsonError("Endast arbetsytans Owner kan uppgradera abonnemanget.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return jsonError("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   const sql = getSql();
   const stripe = getStripeClient();

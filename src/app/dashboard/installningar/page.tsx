@@ -24,6 +24,7 @@ import { AccountSecurityCard } from "./account-security-card";
 import { AccountDeletionDisclosure } from "@/components/auth/account-deletion";
 import { WorkspaceMembersCard } from "./workspace-members-card";
 import { WorkspaceBillingCard } from "./workspace-billing-card";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { BookingLinkCard } from "./booking-link-card";
 import { WorkspaceMarketFields } from "./workspace-market-fields";
 
@@ -190,6 +191,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       {billingValue === "cancelled" && !billingIsActive ? <section className="rounded-2xl bg-[#f8fafc] p-5 text-sm font-semibold text-[#617085] ring-1 ring-[#dce4ee]" role="status">Betalningen avbröts. Inga ändringar gjordes i arbetsytan.</section> : null}
 
       <WorkspaceBillingCard
+        billingDisabled={isPlayReviewWorkspace(access.workspaceId)}
         billing={billing}
         canManage={canManageWorkspaceMembers(access)}
         checkoutConfigured={isStripeCheckoutConfigured()}

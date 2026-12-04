@@ -1,4 +1,5 @@
 import { put } from "@vercel/blob";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 
 import {
   getGalleryMediaBase64,
@@ -98,7 +99,7 @@ async function migrateLegacyDatabaseMedia(
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const media = await getGalleryMediaMetadata(id);
-  if (!media) return notFound();
+  if (!media || isPlayReviewWorkspace(media.workspaceId)) return notFound();
 
   if (media.status !== "published") {
     const access = await getUserWorkspaceAccess();

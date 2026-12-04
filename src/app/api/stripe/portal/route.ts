@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getStripeClient } from "@/lib/stripe";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
 
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return jsonError("Endast arbetsytans Owner kan hantera abonnemanget.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return jsonError("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   const sql = getSql();
   const stripe = getStripeClient();
