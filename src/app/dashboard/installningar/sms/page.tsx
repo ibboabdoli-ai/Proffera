@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MessageSquareText } from "lucide-react";
@@ -18,7 +19,8 @@ export default async function SmsSettingsPage({
   const params=await searchParams;
   const en=params?.lang==="en";
   const usage=await getWorkspaceSmsUsage(access.workspaceId);
-  const quote=access.workspaceSlug==="makeup-by-maria" && canManageWorkspaceMembers(access)
+  const consumptionOnly = await isAndroidEmbeddedApp();
+  const quote=!consumptionOnly && access.workspaceSlug==="makeup-by-maria" && canManageWorkspaceMembers(access)
     ? await getMariaStarterFullPriceQuote(access.workspaceId) : null;
   const heading=en?"SMS allowance":"SMS-kvot";
   const number=new Intl.NumberFormat(en?"en-GB":"sv-SE");
@@ -49,7 +51,7 @@ export default async function SmsSettingsPage({
             {usage.periodEnd ? <p className="mt-2 text-sm">{en?"Next renewal: ":"Nästa period: "}
               {new Intl.DateTimeFormat(en?"en-GB":"sv-SE",{dateStyle:"medium",timeZone:"Europe/Stockholm"}).format(new Date(usage.periodEnd))}
             </p> : null}
-            {usage.limit===50 ? <p className="mt-4 text-sm">{en
+            {!consumptionOnly && usage.limit===50 ? <p className="mt-4 text-sm">{en
               ?"Your discounted Starter includes 50 units. Changing to full-price Starter (100) requires your confirmation before any payment changes."
               :"Din rabatterade Starter har 50 enheter. Byte till Starter till fullt pris (100) kräver ditt godkännande innan betalningen ändras."}</p> : null}
           </>

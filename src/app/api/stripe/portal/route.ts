@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 
 import { getSql } from "@/lib/db/server";
 import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
@@ -12,6 +13,7 @@ function jsonError(message: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 

@@ -2,9 +2,11 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 
 import { ButtonLink } from "@/components/ui/button-link";
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import { marketingIndustryPages, type MarketingIndustrySlug } from "@/lib/marketing-industry-pages";
 
-export function MarketingIndustryDetail({ slug }: { slug: MarketingIndustrySlug }) {
+export async function MarketingIndustryDetail({ slug }: { slug: MarketingIndustrySlug }) {
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const page = marketingIndustryPages[slug];
   const related = Object.values(marketingIndustryPages).filter((item) => item.slug !== slug);
 
@@ -22,7 +24,7 @@ export function MarketingIndustryDetail({ slug }: { slug: MarketingIndustrySlug 
           <p className="mt-6 max-w-3xl text-lg leading-8 text-ink-muted">{page.intro}</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <ButtonLink href="/skapa-konto">Starta gratis i 14 dagar</ButtonLink>
-            <ButtonLink href="/priser" variant="secondary">Se priser</ButtonLink>
+            {!consumptionOnly && <ButtonLink href="/priser" variant="secondary">Se priser</ButtonLink>}
           </div>
         </div>
       </section>

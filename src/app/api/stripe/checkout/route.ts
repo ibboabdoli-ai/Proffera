@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 
 import { isCheckoutPlanKey } from "@/lib/billing-plans";
 import { getSql } from "@/lib/db/server";
@@ -33,6 +34,7 @@ function isMissingStripeResource(error: unknown) {
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 

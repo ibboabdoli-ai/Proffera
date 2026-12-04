@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
@@ -160,7 +161,8 @@ const copy = {
   },
 } as const;
 
-export function MarketingFeatures({ locale }: { locale: PublicLocale }) {
+export async function MarketingFeatures({ locale }: { locale: PublicLocale }) {
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const t = copy[locale];
   const signupHref = locale === "en" ? "/en/create-account" : "/skapa-konto";
   const pricingHref = locale === "en" ? "/en/pricing" : "/priser";
@@ -175,7 +177,7 @@ export function MarketingFeatures({ locale }: { locale: PublicLocale }) {
           <p className={styles.lead}>{t.intro}</p>
           <div className={styles.actions}>
             <ButtonLink href={signupHref}>{t.primary}</ButtonLink>
-            <ButtonLink href={pricingHref} variant="secondary">{t.secondary}</ButtonLink>
+            {!consumptionOnly && <ButtonLink href={pricingHref} variant="secondary">{t.secondary}</ButtonLink>}
           </div>
           <ol className={styles.flowRail} aria-label={locale === "en" ? "Customer workflow" : "Kundflöde"}>
             {t.flow.map((item, index) => (
@@ -254,7 +256,7 @@ export function MarketingFeatures({ locale }: { locale: PublicLocale }) {
         </div>
       </section>
 
-      <section className={styles.sectionSoft}>
+      {!consumptionOnly && <section className={styles.sectionSoft}>
         <div className={styles.compactInner}>
           <div className={styles.ctaBand}>
             <h2>{t.finalTitle}</h2>
@@ -265,7 +267,7 @@ export function MarketingFeatures({ locale }: { locale: PublicLocale }) {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

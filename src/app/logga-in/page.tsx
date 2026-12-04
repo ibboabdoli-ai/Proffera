@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -79,7 +80,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   }
   const locale = resolveAuthLocale(params);
   const text = copy[locale];
-  const selectedPlan = isCheckoutPlanKey(planValue) ? planValue : null;
+  const consumptionOnly = await isAndroidEmbeddedApp();
+  const selectedPlan = !consumptionOnly && isCheckoutPlanKey(planValue) ? planValue : null;
   const signupBaseHref = locale === "en" ? "/en/create-account" : "/skapa-konto";
   const signupHref = selectedPlan ? `${signupBaseHref}?plan=${selectedPlan}` : signupBaseHref;
   const demoHref = locale === "en" ? "/en/demo" : "/demo";
@@ -126,8 +128,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </ul>
 
             <div className={authStyles.linkRow}>
-              <Link href={signupHref} className={authStyles.textLink}>{text.signup}</Link>
-              <Link href={demoHref} className={authStyles.textLink}>{text.demo}</Link>
+              <Link href={signupHref} className={authStyles.textLink}>{consumptionOnly ? (locale === "en" ? "Create account" : "Skapa konto") : text.signup}</Link>
+              {!consumptionOnly && <Link href={demoHref} className={authStyles.textLink}>{text.demo}</Link>}
             </div>
           </div>
 
