@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getStripeClient } from "@/lib/stripe";
 
 export type WorkspacePaymentAccount = {
@@ -36,6 +37,7 @@ export async function getWorkspacePaymentAccount(workspaceId: string) {
 }
 
 export async function ensureWorkspaceStripeConnectAccount(workspaceId: string) {
+  if (isPlayReviewWorkspace(workspaceId)) throw new Error("test_workspace");
   const sql = getSql();
   const stripe = getStripeClient();
   if (!sql || !stripe) throw new Error("Stripe Connect is not configured");
@@ -75,6 +77,7 @@ export async function ensureWorkspaceStripeConnectAccount(workspaceId: string) {
 }
 
 export async function syncWorkspaceStripeConnectAccount(workspaceId: string) {
+  if (isPlayReviewWorkspace(workspaceId)) return null;
   const sql = getSql();
   const stripe = getStripeClient();
   if (!sql || !stripe) return null;

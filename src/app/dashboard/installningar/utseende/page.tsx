@@ -12,6 +12,7 @@ import {
   type BookingThemeContentOverride,
 } from "@/lib/booking-theme-templates";
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { isPrimeViewHost, normalizeCustomDomainInput } from "@/lib/public-site-domains";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
 import { hasWorkspaceFeature } from "@/lib/workspace-entitlements";
@@ -39,11 +40,16 @@ function appearanceUrl(input: { updated?: boolean; error?: string; domain?: Verc
   return `/dashboard/installningar/utseende${suffix ? `?${suffix}` : ""}`;
 }
 
+async function requireDomainManager() {
+  const access = await getUserWorkspaceAccess();
+  if (!access.ok || !canManageWorkspaceSettings(access)) redirect("/dashboard");
+  if (!(await hasWorkspaceFeature("custom_domain"))) redirect("/dashboard/installningar/funktioner");
+  if (isPlayReviewWorkspace(access.workspaceId)) redirect(appearanceUrl({ error: "test_domain" }));
+}
+
 async function syncSavedCustomDomain() {
   "use server";
-
-  if (!(await hasWorkspaceFeature("custom_domain"))) redirect("/dashboard/installningar/funktioner");
-
+  await requireDomainManager();
   const settings = await getWorkspaceExperienceSettings();
   if (!settings.customDomain) redirect(appearanceUrl({ error: "domain" }));
 
@@ -55,7 +61,7 @@ async function syncSavedCustomDomain() {
 async function disconnectSavedCustomDomain() {
   "use server";
 
-  if (!(await hasWorkspaceFeature("custom_domain"))) redirect("/dashboard/installningar/funktioner");
+  await requireDomainManager();
 
   const settings = await getWorkspaceExperienceSettings();
   if (!settings.customDomain) redirect(appearanceUrl({ error: "domain" }));
@@ -107,6 +113,10 @@ async function saveThemeContent(formData: FormData) {
 async function saveAppearance(formData: FormData) {
   "use server";
 
+  const access = await getUserWorkspaceAccess();
+  if (!access.ok || !canManageWorkspaceSettings(access)) redirect("/dashboard");
+  const preview = isPlayReviewWorkspace(access.workspaceId);
+  if (preview && formData.has("customDomain")) redirect(appearanceUrl({ error: "test_domain" }));
   const canUseBuilder = await hasWorkspaceFeature("website_builder");
   if (!canUseBuilder) redirect("/dashboard/installningar/funktioner");
 
@@ -115,7 +125,7 @@ async function saveAppearance(formData: FormData) {
   if (!swedishEnabled && !englishEnabled) redirect(appearanceUrl({ error: "language" }));
 
   const current = await getWorkspaceExperienceSettings();
-  const canUseCustomDomain = await hasWorkspaceFeature("custom_domain");
+  const canUseCustomDomain = !preview && await hasWorkspaceFeature("custom_domain");
   let customDomain = current.customDomain;
 
   if (canUseCustomDomain && formData.has("customDomain")) {
@@ -254,7 +264,8 @@ export default async function AppearanceSettingsPage({
 
   const params = searchParams ? await searchParams : {};
   const bespokePrimeView = isPrimeViewHost(settings.customDomain);
-  const automationStatus = customDomainEnabled && settings.customDomain && !bespokePrimeView
+  const previewDomain = customDomainEnabled && isPlayReviewWorkspace(access.workspaceId);
+  const automationStatus = !previewDomain && customDomainEnabled && settings.customDomain && !bespokePrimeView
     ? await getVercelCustomDomainStatus(settings.customDomain)
     : null;
   const domainConnected = bespokePrimeView || (
@@ -276,6 +287,7 @@ export default async function AppearanceSettingsPage({
       ? "Domänen kopplades från och togs bort från Profferas Vercel-projekt."
       : null;
   const actionErrorMessages: Record<string, string> = {
+    test_domain: "Testarbetsytan tillåter en lokal kontroll av domännamnet. Domänanslutning är avstängd.",
     language: "Minst ett språk måste vara aktivt.",
     theme_content: "Temainnehållet kunde inte sparas. Välj ett giltigt tema.",
     domain: "Ange bara ett giltigt domännamn, till exempel booking.foretagen.se.",
@@ -311,6 +323,7 @@ export default async function AppearanceSettingsPage({
         settings={settings}
         builderEnabled={builderEnabled}
         customDomainEnabled={customDomainEnabled}
+        previewDomain={previewDomain}
         domainConnected={domainConnected}
         publicBookingUrl={publicBookingUrl}
         workspaceName={access.workspaceName}
@@ -319,7 +332,7 @@ export default async function AppearanceSettingsPage({
 
       {builderEnabled ? <ThemeContentEditor activeThemeKey={settings.themeKey} overrides={settings.themeContentOverrides} saveAction={saveThemeContent} /> : null}
 
-      {customDomainEnabled && settings.customDomain && !bespokePrimeView ? (
+      {customDomainEnabled && !previewDomain && settings.customDomain && !bespokePrimeView ? (
         <section className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6" data-domain-connection-status>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>

@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ url }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const code = error instanceof Error ? error.message : "error";
-    const status = code === "forbidden" || code === "locked" ? 403 : code === "already_paid" ? 409 : 400;
+    const status = ["forbidden", "locked", "test_workspace"].includes(code) ? 403 : code === "already_paid" ? 409 : 400;
     return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }

@@ -2,10 +2,18 @@ import { SlidersHorizontal } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { DashboardPageHeader } from "@/components/dashboard/dashboard-page-ui";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getWorkspaceEntitlements, setWorkspaceFeatureEnabled, startWorkspaceFeatureTrial } from "@/lib/workspace-entitlements";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
 
 export const dynamic = "force-dynamic";
+
+const reviewFeatureLinks: Record<string, { href: string; label: string }> = {
+  payments: { href: "/dashboard/installningar/betalningar", label: "Visa betalningar" },
+  custom_domain: { href: "/dashboard/installningar/utseende", label: "Öppna sidbyggaren för domän och adress" },
+  video_upload: { href: "/dashboard/galleri", label: "Öppna galleriet" },
+  advanced_automation: { href: "/dashboard/installningar/paminnelser", label: "Visa befintliga bokningsregler" },
+};
 
 async function toggleFeature(formData: FormData) {
   "use server";
@@ -45,6 +53,7 @@ export default async function FeatureSettingsPage({ searchParams }: { searchPara
 
         <div className="divide-y divide-line">
           {features.map((feature) => {
+            const reviewLink = isPlayReviewWorkspace(access.workspaceId) && feature.hasAccess ? reviewFeatureLinks[feature.featureKey] : undefined;
             const stateLabel = feature.accessState === "included"
               ? "Ingår i plan"
               : feature.accessState === "trial"
@@ -77,6 +86,7 @@ export default async function FeatureSettingsPage({ searchParams }: { searchPara
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  {reviewLink ? <a href={reviewLink.href} className="inline-flex min-h-10 items-center rounded-control border border-line px-4 py-2 text-sm font-bold text-brand-deep">{reviewLink.label}</a> : null}
                   {feature.accessState !== "locked" ? (
                     <form action={toggleFeature}>
                       <input type="hidden" name="featureKey" value={feature.featureKey} />

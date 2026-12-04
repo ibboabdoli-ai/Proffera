@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { isCheckoutPlanKey } from "@/lib/billing-plans";
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import {
   getStripeClient,
   getStripePriceIdForPlan,
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return fail("Endast arbetsytans Owner kan starta ett abonnemang.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return fail("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   if (!isCheckoutPlanKey(planKeyValue)) {
     return fail("Välj en tillgänglig plan.", 400);

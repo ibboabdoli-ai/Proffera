@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { ImageIcon, Images, Upload } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/dashboard/dashboard-page-ui";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
+import { LocalGalleryPreview } from "./local-gallery-preview";
 import { getDashboardGalleryItems, updateGalleryItem } from "@/lib/website-gallery-db";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
 
@@ -48,7 +50,46 @@ export default async function GalleryManagerPage({ searchParams }: { searchParam
   }
 
   const publishedCount = items.filter((item) => item.status === "published").length;
+  const preview = isPlayReviewWorkspace(access.workspaceId);
   const draftCount = items.filter((item) => item.status !== "published").length;
+  const uploadFields = <>
+      <input type="hidden" name="lang" value={isEnglish ? "en" : "sv"} />
+      <label className="grid gap-2 text-sm font-bold text-ink">
+        {isEnglish ? "File" : "Fil"}
+        <input required name="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,video/quicktime" className="rounded-control border border-line bg-surface p-3" />
+      </label>
+
+      <label className="grid gap-2 text-sm font-bold text-ink">
+        {isEnglish ? "Display style" : "Visningsstil"}
+        <select name="display_style" className="min-h-12 rounded-control border border-line bg-surface px-3">
+          <option value="grid">{isEnglish ? "Simple grid" : "Enkelt rutnät"}</option>
+          <option value="masonry">Masonry</option>
+          <option value="slider">Slider</option>
+          <option value="hero">{isEnglish ? "Large banner" : "Stor banner"}</option>
+          <option value="video">{isEnglish ? "Video card" : "Videokort"}</option>
+        </select>
+      </label>
+
+      <label className="grid gap-2 text-sm font-bold text-ink">
+        {isEnglish ? "Title" : "Titel"}
+        <input name="title" maxLength={120} className="min-h-12 rounded-control border border-line bg-surface px-3" />
+      </label>
+
+      <label className="grid gap-2 text-sm font-bold text-ink">
+        {isEnglish ? "Alt text" : "Alternativtext"}
+        <input
+          name="alt_text"
+          maxLength={180}
+          placeholder={isEnglish ? "Describe what is visible" : "Beskriv vad som syns"}
+          className="min-h-12 rounded-control border border-line bg-surface px-3"
+        />
+      </label>
+
+      <label className="grid gap-2 text-sm font-bold text-ink lg:col-span-2">
+        {isEnglish ? "Caption" : "Bildtext"}
+        <textarea name="caption" maxLength={500} rows={3} className="rounded-control border border-line bg-surface p-3" />
+      </label>
+  </>;
 
   return (
     <div className="grid gap-6">
@@ -95,48 +136,13 @@ export default async function GalleryManagerPage({ searchParams }: { searchParam
           </div>
         </div>
 
-        <form action="/api/dashboard/gallery/upload" method="post" encType="multipart/form-data" className="mt-5 grid gap-4 lg:grid-cols-2">
-          <input type="hidden" name="lang" value={isEnglish ? "en" : "sv"} />
-          <label className="grid gap-2 text-sm font-bold text-ink">
-            {isEnglish ? "File" : "Fil"}
-            <input required name="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,video/quicktime" className="rounded-control border border-line bg-surface p-3" />
-          </label>
-
-          <label className="grid gap-2 text-sm font-bold text-ink">
-            {isEnglish ? "Display style" : "Visningsstil"}
-            <select name="display_style" className="min-h-12 rounded-control border border-line bg-surface px-3">
-              <option value="grid">{isEnglish ? "Simple grid" : "Enkelt rutnät"}</option>
-              <option value="masonry">Masonry</option>
-              <option value="slider">Slider</option>
-              <option value="hero">{isEnglish ? "Large banner" : "Stor banner"}</option>
-              <option value="video">{isEnglish ? "Video card" : "Videokort"}</option>
-            </select>
-          </label>
-
-          <label className="grid gap-2 text-sm font-bold text-ink">
-            {isEnglish ? "Title" : "Titel"}
-            <input name="title" maxLength={120} className="min-h-12 rounded-control border border-line bg-surface px-3" />
-          </label>
-
-          <label className="grid gap-2 text-sm font-bold text-ink">
-            {isEnglish ? "Alt text" : "Alternativtext"}
-            <input
-              name="alt_text"
-              maxLength={180}
-              placeholder={isEnglish ? "Describe what is visible" : "Beskriv vad som syns"}
-              className="min-h-12 rounded-control border border-line bg-surface px-3"
-            />
-          </label>
-
-          <label className="grid gap-2 text-sm font-bold text-ink lg:col-span-2">
-            {isEnglish ? "Caption" : "Bildtext"}
-            <textarea name="caption" maxLength={500} rows={3} className="rounded-control border border-line bg-surface p-3" />
-          </label>
+        {preview ? <LocalGalleryPreview english={isEnglish}>{uploadFields}</LocalGalleryPreview> : <form action="/api/dashboard/gallery/upload" method="post" encType="multipart/form-data" className="mt-5 grid gap-4 lg:grid-cols-2">
+          {uploadFields}
 
           <button className="min-h-11 w-fit rounded-control bg-brand-deep px-5 font-bold text-white transition hover:bg-brand-hover">
             {isEnglish ? "Upload as draft" : "Ladda upp som utkast"}
           </button>
-        </form>
+        </form>}
       </section>
 
       <section className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
@@ -171,7 +177,7 @@ export default async function GalleryManagerPage({ searchParams }: { searchParam
                   </div>
                   <p className="mt-2 text-xs text-ink-muted">{item.displayStyle} · {item.mediaType}</p>
 
-                  <form action={galleryAction} className="mt-4 flex flex-wrap gap-2">
+                  {!preview ? <form action={galleryAction} className="mt-4 flex flex-wrap gap-2">
                     <input type="hidden" name="lang" value={isEnglish ? "en" : "sv"} />
                     <input type="hidden" name="id" value={item.id} />
                     {item.status !== "published" ? (
@@ -186,7 +192,7 @@ export default async function GalleryManagerPage({ searchParams }: { searchParam
                     <button name="action" value="delete" className="rounded-control border border-[#efc8c0] px-3 py-2 text-sm font-bold text-danger">
                       {isEnglish ? "Delete" : "Ta bort"}
                     </button>
-                  </form>
+                  </form> : null}
                 </div>
               </article>
             ))}

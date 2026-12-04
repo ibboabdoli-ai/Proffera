@@ -2,6 +2,7 @@ import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 
 import { createGalleryItem } from "@/lib/website-gallery-db";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
 
 export const runtime = "nodejs";
@@ -24,6 +25,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (isPlayReviewWorkspace(access.workspaceId)) {
+      return NextResponse.json({ error: "test_workspace_local_preview_only" }, { status: 403 });
+    }
     const formData = await request.formData();
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) {
