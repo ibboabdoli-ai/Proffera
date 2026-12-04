@@ -16,7 +16,7 @@ const connectionString = resolveDatabaseUrl();
 const portalSecret = resolveCustomerPortalSecret();
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
-type TokenPayload = { workspaceId: string; customerId: string; exp: number };
+type TokenPayload = { workspaceId: string; customerId: string; exp: number; readOnlyBookingId?: string };
 
 export type CustomerCalendarBooking = {
   id: string;
@@ -42,33 +42,40 @@ export type CustomerCalendarData = {
 
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 
-function sign(value: string) {
+function sign(value: string, readOnly: boolean) {
   if (!portalSecret) throw new Error("Missing customer portal secret");
-  return crypto.createHmac("sha256", portalSecret).update(value).digest("base64url");
+  // An older deployment must never interpret a view link as a full-access token.
+  const message = readOnly ? `customer-calendar/read-only-booking/v1:${value}` : value;
+  return crypto.createHmac("sha256", portalSecret).update(message).digest("base64url");
 }
 
 export function createCustomerCalendarToken(input: {
   workspaceId: string;
   customerId: string;
   expiresInSeconds?: number;
+  readOnlyBookingId?: string;
 }) {
   const payload: TokenPayload = {
     workspaceId: input.workspaceId,
     customerId: input.customerId,
+    readOnlyBookingId: input.readOnlyBookingId,
     exp: Math.floor(Date.now() / 1000) + (input.expiresInSeconds ?? TOKEN_TTL_SECONDS),
   };
   const encoded = encode(JSON.stringify(payload));
-  return `${encoded}.${sign(encoded)}`;
+  return `${encoded}.${sign(encoded, input.readOnlyBookingId !== undefined)}`;
 }
 
-export function verifyCustomerCalendarToken(token: string): TokenPayload | null {
+export function verifyCustomerCalendarToken(token: string, access: "self-service" | "view" = "self-service"): TokenPayload | null {
   try {
     const [encoded, signature] = token.split(".");
     if (!encoded || !signature || !portalSecret) return null;
-    const actual = Buffer.from(signature);
-    const expected = Buffer.from(sign(encoded));
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as TokenPayload;
+    const actual = Buffer.from(signature);
+    const expected = Buffer.from(sign(encoded, payload.readOnlyBookingId !== undefined));
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+    if (payload.readOnlyBookingId !== undefined && (access !== "view"
+      || typeof payload.readOnlyBookingId !== "string"
+      || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.readOnlyBookingId))) return null;
     return payload.workspaceId && payload.customerId && Number.isFinite(payload.exp) && payload.exp > Math.floor(Date.now() / 1000)
       ? payload
       : null;
@@ -88,7 +95,7 @@ const toBooking = (row: Record<string, unknown>): CustomerCalendarBooking => ({
 });
 
 export async function getCustomerCalendar(token: string): Promise<CustomerCalendarData | null> {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "view");
   if (!payload || !connectionString) return null;
   const sql = neon(connectionString);
 
@@ -106,6 +113,7 @@ export async function getCustomerCalendar(token: string): Promise<CustomerCalend
     from bookings
     where customer_id = ${payload.customerId}
       and workspace_id = ${payload.workspaceId}
+      and (${payload.readOnlyBookingId ?? null}::uuid is null or id = ${payload.readOnlyBookingId ?? null}::uuid)
       and source not in ('dashboard_availability_block', 'dashboard_availability_recurring_block')
     order by starts_at asc
     limit 200
@@ -121,16 +129,16 @@ export async function getCustomerCalendar(token: string): Promise<CustomerCalend
     upcoming: all.filter((booking) => new Date(booking.endsAt).getTime() >= now && booking.status !== "cancelled"),
     history: all.filter((booking) => new Date(booking.endsAt).getTime() < now || booking.status === "cancelled").reverse(),
     policy: {
-      customerRescheduleEnabled: policy ? Boolean(policy.customer_reschedule_enabled) : true,
-      customerCancelEnabled: policy ? Boolean(policy.customer_cancel_enabled) : true,
+      customerRescheduleEnabled: !payload.readOnlyBookingId && (policy ? Boolean(policy.customer_reschedule_enabled) : true),
+      customerCancelEnabled: !payload.readOnlyBookingId && (policy ? Boolean(policy.customer_cancel_enabled) : true),
       cancelNoticeHours: policy ? Number(policy.cancel_notice_hours) : 0,
     },
   };
 }
 
 export async function getCustomerCalendarBooking(token: string, bookingId: string) {
-  const payload = verifyCustomerCalendarToken(token);
-  if (!payload || !connectionString || !bookingId) return null;
+  const payload = verifyCustomerCalendarToken(token, "view");
+  if (!payload || !connectionString || !bookingId || (payload.readOnlyBookingId && payload.readOnlyBookingId !== bookingId)) return null;
   const sql = neon(connectionString);
   const rows = await sql`
     select id, title, service, city, status, starts_at, ends_at

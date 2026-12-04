@@ -22,7 +22,7 @@ export type CustomerPortalPresentation = {
 const connectionString = resolveDatabaseUrl();
 
 export async function getCustomerPortalPresentation(token: string): Promise<CustomerPortalPresentation | null> {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "view");
   if (!payload || !connectionString) return null;
 
   const sql = neon(connectionString);

@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth-locale";
 import authStyles from "@/components/auth/auth-marketplace.module.css";
 import { LoginForm } from "./LoginForm";
+import { AccountDeletionDisclosure } from "@/components/auth/account-deletion";
 
 export async function generateMetadata({
   searchParams,
@@ -135,6 +136,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             {resetValue === "1" ? <p className={authStyles.statusSuccess} role="status">{text.reset}</p> : null}
             <div className={createdValue === "1" || resetValue === "1" ? "mt-3" : undefined}>
               <LoginForm afterLoginPath={afterLoginPath} locale={locale} />
+              <AccountDeletionDisclosure locale={locale} />
             </div>
           </div>
         </div>
