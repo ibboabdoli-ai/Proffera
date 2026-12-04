@@ -21,6 +21,7 @@ import { updateWorkspaceSettingsAction } from "./actions";
 import { updateWorkspaceBookingHoursAction } from "./booking-hours-actions";
 import { ServicesReadOnly } from "./services-read-only";
 import { AccountSecurityCard } from "./account-security-card";
+import { AccountDeletionDisclosure } from "@/components/auth/account-deletion";
 import { WorkspaceMembersCard } from "./workspace-members-card";
 import { WorkspaceBillingCard } from "./workspace-billing-card";
 import { BookingLinkCard } from "./booking-link-card";
@@ -181,6 +182,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       />
 
       <AccountSecurityCard />
+      <AccountDeletionDisclosure locale={isEnglish ? "en" : "sv"} />
 
       <WorkspaceMembersCard members={workspaceMembers} invitations={pendingInvitations} canManage={canManageWorkspaceMembers(access)} />
 
