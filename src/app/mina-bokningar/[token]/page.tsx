@@ -65,7 +65,10 @@ async function cancelBooking(formData: FormData) {
   if (!isCustomerPortalHostAllowedForWorkspace(
     (await headers()).get("host"), presentation?.workspaceSlug, presentation?.publicBookingSlug, process.env.VERCEL_ENV,
   )) notFound();
-  const result = await cancelCustomerCalendarBooking(token, id, language);
+  const revision = String(formData.get("revision") ?? "");
+  const result = revision
+    ? await cancelCustomerCalendarBooking(token, id, language, revision)
+    : await cancelCustomerCalendarBooking(token, id, language);
   if (result.ok) redirect(portalHref(token, language, { cancelled: "1" }));
   const unavailable = presentation?.workspaceSlug === "makeup-by-maria"
     && process.env.VERCEL_ENV === "production" && result.error === "not_allowed";
@@ -129,6 +132,7 @@ export function BookingCard({
           <form action={cancelBooking}>
             <input type="hidden" name="token" value={token} />
             <input type="hidden" name="booking_id" value={booking.id} />
+            {booking.revision && <input type="hidden" name="revision" value={booking.revision} />}
             <input type="hidden" name="lang" value={language} />
             <button type="submit" className={styles.dangerAction}><XCircle aria-hidden="true" className="h-4 w-4" />{t("Avboka", "Cancel", "إلغاء الحجز")}</button>
           </form>

@@ -9,6 +9,8 @@ import { resolveCustomerPortalSecret } from "@/lib/auth-secret";
 import { resolveDatabaseUrl } from "@/lib/db/database-url";
 import { getMariaExistingBookingPortalBase, isMariaExistingBookingRecipientAllowed } from "@/lib/maria-preview-customer-safety";
 import { resolveBookingTimeZone } from "@/lib/public-booking-policy";
+import { reviewFixture } from "@/lib/play-review-fixture";
+import { changeReviewBooking, getReviewBookingState } from "@/lib/play-review-booking-state";
 import { postgresTimestampIso } from "@/lib/postgres-timestamp";
 import type { WorkspaceTimeZone } from "@/lib/workspace-market";
 
@@ -16,7 +18,7 @@ const connectionString = resolveDatabaseUrl();
 const portalSecret = resolveCustomerPortalSecret();
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
-type TokenPayload = { workspaceId: string; customerId: string; exp: number; readOnlyBookingId?: string };
+type TokenPayload = { workspaceId: string; customerId: string; exp: number; readOnlyBookingId?: string; reviewBookingId?: string };
 
 export type CustomerCalendarBooking = {
   id: string;
@@ -26,6 +28,7 @@ export type CustomerCalendarBooking = {
   status: string;
   startsAt: string;
   endsAt: string;
+  revision?: string;
 };
 
 export type CustomerCalendarData = {
@@ -42,10 +45,11 @@ export type CustomerCalendarData = {
 
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 
-function sign(value: string, readOnly: boolean) {
+function sign(value: string, payload: TokenPayload) {
   if (!portalSecret) throw new Error("Missing customer portal secret");
   // An older deployment must never interpret a view link as a full-access token.
-  const message = readOnly ? `customer-calendar/read-only-booking/v1:${value}` : value;
+  const message = payload.reviewBookingId !== undefined ? `customer-calendar/review-booking/v1:${value}`
+    : payload.readOnlyBookingId !== undefined ? `customer-calendar/read-only-booking/v1:${value}` : value;
   return crypto.createHmac("sha256", portalSecret).update(message).digest("base64url");
 }
 
@@ -54,25 +58,30 @@ export function createCustomerCalendarToken(input: {
   customerId: string;
   expiresInSeconds?: number;
   readOnlyBookingId?: string;
+  reviewBookingId?: string;
 }) {
   const payload: TokenPayload = {
     workspaceId: input.workspaceId,
     customerId: input.customerId,
     readOnlyBookingId: input.readOnlyBookingId,
+    reviewBookingId: input.reviewBookingId,
     exp: Math.floor(Date.now() / 1000) + (input.expiresInSeconds ?? TOKEN_TTL_SECONDS),
   };
   const encoded = encode(JSON.stringify(payload));
-  return `${encoded}.${sign(encoded, input.readOnlyBookingId !== undefined)}`;
+  return `${encoded}.${sign(encoded, payload)}`;
 }
 
-export function verifyCustomerCalendarToken(token: string, access: "self-service" | "view" = "self-service"): TokenPayload | null {
+export function verifyCustomerCalendarToken(token: string, access: "self-service" | "view" | "booking-management" = "self-service"): TokenPayload | null {
   try {
     const [encoded, signature] = token.split(".");
     if (!encoded || !signature || !portalSecret) return null;
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as TokenPayload;
     const actual = Buffer.from(signature);
-    const expected = Buffer.from(sign(encoded, payload.readOnlyBookingId !== undefined));
+    const expected = Buffer.from(sign(encoded, payload));
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+    if (payload.reviewBookingId !== undefined && (access === "self-service" || process.env.VERCEL_ENV !== "production"
+      || payload.readOnlyBookingId !== undefined || payload.reviewBookingId !== reviewFixture.bookingId
+      || payload.workspaceId !== reviewFixture.workspaceId || payload.customerId !== reviewFixture.customerId)) return null;
     if (payload.readOnlyBookingId !== undefined && (access !== "view"
       || typeof payload.readOnlyBookingId !== "string"
       || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.readOnlyBookingId))) return null;
@@ -97,7 +106,19 @@ const toBooking = (row: Record<string, unknown>): CustomerCalendarBooking => ({
 export async function getCustomerCalendar(token: string): Promise<CustomerCalendarData | null> {
   const payload = verifyCustomerCalendarToken(token, "view");
   if (!payload || !connectionString) return null;
+  if (payload.reviewBookingId) {
+    const state = await getReviewBookingState();
+    if (!state) return null;
+    const { customerName, ...booking } = state;
+    const active = booking.status === "requested" && Date.parse(booking.startsAt) > Date.now();
+    return {
+      timeZone: "Europe/Stockholm", customer: { id: payload.customerId, name: customerName },
+      upcoming: active ? [booking] : [], history: active ? [] : [booking],
+      policy: { customerRescheduleEnabled: active, customerCancelEnabled: active, cancelNoticeHours: 0 },
+    };
+  }
   const sql = neon(connectionString);
+  const scopedBookingId = payload.readOnlyBookingId ?? null;
 
   const [customers, settings, policies] = await Promise.all([
     sql`select id, name from customers where id = ${payload.customerId} and workspace_id = ${payload.workspaceId} limit 1`,
@@ -113,7 +134,7 @@ export async function getCustomerCalendar(token: string): Promise<CustomerCalend
     from bookings
     where customer_id = ${payload.customerId}
       and workspace_id = ${payload.workspaceId}
-      and (${payload.readOnlyBookingId ?? null}::uuid is null or id = ${payload.readOnlyBookingId ?? null}::uuid)
+      and (${scopedBookingId}::uuid is null or id = ${scopedBookingId}::uuid)
       and source not in ('dashboard_availability_block', 'dashboard_availability_recurring_block')
     order by starts_at asc
     limit 200
@@ -138,7 +159,9 @@ export async function getCustomerCalendar(token: string): Promise<CustomerCalend
 
 export async function getCustomerCalendarBooking(token: string, bookingId: string) {
   const payload = verifyCustomerCalendarToken(token, "view");
-  if (!payload || !connectionString || !bookingId || (payload.readOnlyBookingId && payload.readOnlyBookingId !== bookingId)) return null;
+  const scopedBookingId = payload?.reviewBookingId ?? payload?.readOnlyBookingId;
+  if (!payload || !connectionString || !bookingId || (scopedBookingId && scopedBookingId !== bookingId)) return null;
+  if (payload.reviewBookingId) return getReviewBookingState();
   const sql = neon(connectionString);
   const rows = await sql`
     select id, title, service, city, status, starts_at, ends_at
@@ -156,10 +179,16 @@ export async function cancelCustomerCalendarBooking(
   token: string,
   bookingId: string,
   language: "sv" | "en" | "ar",
+  revision?: string,
 ) {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "booking-management");
   if (!payload || !connectionString || !/^[0-9a-f-]{36}$/i.test(bookingId)) {
     return { ok: false as const, error: "invalid" };
+  }
+  if (payload.reviewBookingId) {
+    const ok = payload.reviewBookingId === bookingId && revision
+      && await changeReviewBooking({ kind: "cancel", revision });
+    return ok ? { ok: true as const } : { ok: false as const, error: "not_allowed" };
   }
 
   const sql = neon(connectionString);
