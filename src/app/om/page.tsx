@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import { ShieldCheck, Sparkles, Target } from "lucide-react";
 
 import styles from "@/components/marketing/platform-marketing.module.css";
@@ -9,7 +10,8 @@ const values = [
   { icon: ShieldCheck, title: "Svensk och tydlig process", text: "Plattformen byggs stegvis med fokus på säkerhet, tydlighet och lokala tjänsteföretag." },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const consumptionOnly = await isAndroidEmbeddedApp();
   return (
     <main className={styles.page}>
       <section className={styles.hero}>
@@ -43,7 +45,7 @@ export default function AboutPage() {
         </div>
       </section>
 
-      <section className={styles.sectionSoft}>
+      {!consumptionOnly && <section className={styles.sectionSoft}>
         <div className={styles.compactInner}>
           <div className={styles.ctaBand}>
             <h2>Vill du se hur Proffera passar ditt kundflöde?</h2>
@@ -54,7 +56,7 @@ export default function AboutPage() {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
     </main>
   );
 }

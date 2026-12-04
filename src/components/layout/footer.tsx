@@ -6,6 +6,7 @@ import { siteConfig } from "@/lib/site";
 type FooterProps = {
   locale: PublicLocale;
   marketplace?: boolean;
+  consumptionOnly?: boolean;
 };
 
 const marketplaceFooter = {
@@ -33,10 +34,10 @@ const marketplaceFooter = {
   },
 } as const;
 
-export function Footer({ locale, marketplace = false }: FooterProps) {
+export function Footer({ locale, marketplace = false, consumptionOnly = false }: FooterProps) {
   const copy = localeCopy[locale];
   const marketplaceCopy = marketplace ? marketplaceFooter[locale] : null;
-  const navigation = marketplaceCopy?.navigation ?? getPublicNavigation(locale);
+  const navigation = marketplaceCopy?.navigation ?? getPublicNavigation(locale, consumptionOnly);
   const description = marketplaceCopy?.description ?? copy.footerDescription;
   const status = marketplaceCopy?.status ?? copy.footerStatus;
 

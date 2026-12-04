@@ -4,6 +4,7 @@ import { Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import { AnalyticsConsentControl } from "@/components/analytics/analytics-consent-control";
 import { PrimeViewGoogleAdsAnalytics } from "@/components/analytics/primeview-google-ads-analytics";
+import { isAndroidEmbeddedRequest } from "@/lib/android-embedded-subscriptions";
 import { AppShell } from "@/components/layout/app-shell";
 import { ServiceAiChatWidget } from "@/components/service-ai-chat-widget";
 import { PwaServiceWorker } from "@/components/pwa-service-worker";
@@ -82,6 +83,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const host = requestHeaders.get("host");
   const isCustomerSite = isPrimeViewHost(host);
   const isPlatformSite = isPlatformHost(host);
+  const consumptionOnly = isPlatformSite && isAndroidEmbeddedRequest(requestHeaders);
   // The proxy strips untrusted client markers and sets this only on an
   // exact Maria Swish booking page. Never apply the standalone shell to the
   // Proffera dashboard, platform host or any unrelated customer domain.
@@ -98,9 +100,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className={`${hankenGrotesk.variable}${isCustomerSite ? " primeview-site" : ""}`}>
         {mariaPaymentStandalone
           ? children
-          : isCustomerSite ? <main>{children}</main> : <AppShell>{children}</AppShell>}
+          : isCustomerSite ? <main>{children}</main> : <AppShell consumptionOnly={consumptionOnly}>{children}</AppShell>}
         {!mariaPaymentStandalone && !isCustomerSite && <PwaServiceWorker />}
-        {!mariaPaymentStandalone && !isCustomerSite && <ServiceAiChatWidget />}
+        {!mariaPaymentStandalone && !isCustomerSite && !consumptionOnly && <ServiceAiChatWidget />}
         {!mariaPaymentStandalone && isCustomerSite && <AnalyticsConsentControl brand="primeview" />}
         {!mariaPaymentStandalone && isCustomerSite && <PrimeViewGoogleAdsAnalytics />}
         {!mariaPaymentStandalone && isPlatformSite && <WebVitalsReporter />}

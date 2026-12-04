@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import { SlidersHorizontal } from "lucide-react";
 import { redirect } from "next/navigation";
 
@@ -264,6 +265,7 @@ export default async function AppearanceSettingsPage({
 
   const params = searchParams ? await searchParams : {};
   const bespokePrimeView = isPrimeViewHost(settings.customDomain);
+  const consumptionOnly = !builderEnabled && await isAndroidEmbeddedApp();
   const previewDomain = customDomainEnabled && isPlayReviewWorkspace(access.workspaceId);
   const automationStatus = !previewDomain && customDomainEnabled && settings.customDomain && !bespokePrimeView
     ? await getVercelCustomDomainStatus(settings.customDomain)
@@ -314,7 +316,7 @@ export default async function AppearanceSettingsPage({
       {!builderEnabled ? (
         <section className="rounded-card border border-[#efd58d] bg-[#fff7df] p-5">
           <p className="font-bold text-[#805d14]">Sidbyggaren är låst för nuvarande plan.</p>
-          <p className="mt-2 text-sm text-[#805d14]">Starta en 14-dagars testperiod eller uppgradera planen. Dina inställningar behålls.</p>
+          {!consumptionOnly && <p className="mt-2 text-sm text-[#805d14]">Starta en 14-dagars testperiod eller uppgradera planen. Dina inställningar behålls.</p>}
           <a href="/dashboard/installningar/funktioner" className="mt-4 inline-flex rounded-control bg-brand-deep px-4 py-2 text-sm font-bold text-white">Visa funktioner</a>
         </section>
       ) : null}

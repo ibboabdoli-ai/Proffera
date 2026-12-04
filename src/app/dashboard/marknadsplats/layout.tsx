@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { ReactNode } from "react";
 
 import { MarketplaceClaimPaidCta } from "@/app/dashboard/marknadsplats/claim-paid-cta";
@@ -6,7 +7,7 @@ import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspa
 
 export default async function MarketplaceLayout({ children }: { children: ReactNode }) {
   const access = await getUserWorkspaceAccess();
-  if (!access.ok) return <>{children}</>;
+  if (!access.ok || await isAndroidEmbeddedApp()) return <>{children}</>;
 
   const providerState = await getProviderActivationState();
   const hasLinkedClaimedProfile = Boolean(providerState.linkedProfile?.id);

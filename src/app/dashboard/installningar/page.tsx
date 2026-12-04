@@ -25,6 +25,7 @@ import { AccountDeletionDisclosure } from "@/components/auth/account-deletion";
 import { WorkspaceMembersCard } from "./workspace-members-card";
 import { WorkspaceBillingCard } from "./workspace-billing-card";
 import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import { BookingLinkCard } from "./booking-link-card";
 import { WorkspaceMarketFields } from "./workspace-market-fields";
 
@@ -136,6 +137,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const hasServices = workspaceServices.length > 0;
   const activeServices = workspaceServices.filter((service) => service.isActive).length;
   const billingIsActive = billing.status === "active" || billing.status === "trialing";
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const bookingIsActive = moduleAccess.some((module) => module.id === "online_booking" && module.isEnabled);
   const mariaGenericHoursReadOnly = isMariaGenericBookingHoursReadOnly(access.workspaceSlug, process.env.VERCEL_ENV);
   const bookingUrl = workspaceSettings.publicBookingSlug && billingIsActive && bookingIsActive
@@ -187,10 +189,15 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
       <WorkspaceMembersCard members={workspaceMembers} invitations={pendingInvitations} canManage={canManageWorkspaceMembers(access)} />
 
-      {billingValue === "success" && !billingIsActive ? <section className="rounded-2xl bg-[#eef8f0] p-5 text-sm font-semibold text-[#087754] ring-1 ring-[#c9e6d0]" role="status">Betalningen är genomförd. Planen aktiveras så snart Stripe har bekräftat abonnemanget.</section> : null}
-      {billingValue === "cancelled" && !billingIsActive ? <section className="rounded-2xl bg-[#f8fafc] p-5 text-sm font-semibold text-[#617085] ring-1 ring-[#dce4ee]" role="status">Betalningen avbröts. Inga ändringar gjordes i arbetsytan.</section> : null}
+      {!consumptionOnly && billingValue === "success" && !billingIsActive ? <section className="rounded-2xl bg-[#eef8f0] p-5 text-sm font-semibold text-[#087754] ring-1 ring-[#c9e6d0]" role="status">Betalningen är genomförd. Planen aktiveras så snart Stripe har bekräftat abonnemanget.</section> : null}
+      {!consumptionOnly && billingValue === "cancelled" && !billingIsActive ? <section className="rounded-2xl bg-[#f8fafc] p-5 text-sm font-semibold text-[#617085] ring-1 ring-[#dce4ee]" role="status">Betalningen avbröts. Inga ändringar gjordes i arbetsytan.</section> : null}
 
-      <WorkspaceBillingCard
+      {consumptionOnly ? <section id="billing" className="rounded-card border border-line bg-surface p-5">
+        <h3 className="text-base font-bold">{isEnglish ? "Workspace access" : "Åtkomst till arbetsytan"}</h3>
+        {billing.planKey && <p className="mt-2 text-sm text-ink-muted">{isEnglish ? "Current plan" : "Nuvarande plan"}: {billing.planKey}</p>}
+        {billing.cancelAtPeriodEnd && billing.currentPeriodEnd && <p className="mt-2 text-sm text-ink-muted">{isEnglish ? "Subscription ends" : "Abonnemanget avslutas"}: {new Intl.DateTimeFormat(isEnglish ? "en-GB" : "sv-SE", { dateStyle: "long", timeZone: workspaceSettings.timeZone }).format(new Date(billing.currentPeriodEnd))}</p>}
+        <a href={isEnglish ? "/dashboard/installningar/funktioner?lang=en" : "/dashboard/installningar/funktioner"} className="mt-2 inline-flex text-sm font-bold text-brand-deep underline">{isEnglish ? "View available features" : "Visa tillgängliga funktioner"}</a>
+      </section> : <WorkspaceBillingCard
         billingDisabled={isPlayReviewWorkspace(access.workspaceId)}
         billing={billing}
         canManage={canManageWorkspaceMembers(access)}
@@ -202,7 +209,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         timeZone={workspaceSettings.timeZone}
         locale={isEnglish ? "en" : "sv"}
         adaptivePricingEnabled={isStripeAdaptivePricingEnabled()}
-      />
+      />}
 
       {canManageWorkspaceSettings(access) ? (
         <section className="rounded-card border border-line bg-surface p-5">
@@ -281,7 +288,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <div>
                 <h3 className="text-xl font-bold text-[#11213b]">Proffera-moduler</h3>
                 <p className="mt-2 text-sm leading-6 text-[#617085]">
-                  Här ser du vilka moduler som är aktiva för din arbetsyta. Betalning och ändring av plan hanteras av Proffera.
+                  Här ser du vilka moduler som är aktiva för din arbetsyta.{!consumptionOnly && " Betalning och ändring av plan hanteras av Proffera."}
                 </p>
               </div>
               <span className="w-fit rounded-full bg-[#f6f9fd] px-3 py-1 text-xs font-semibold text-[#617085]">Read-only</span>

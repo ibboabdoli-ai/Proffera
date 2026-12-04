@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { LucideIcon } from "lucide-react";
 import {
   CalendarCheck2,
@@ -128,7 +129,8 @@ const copy = {
   },
 } as const;
 
-export function MarketingIndustries({ locale }: { locale: PublicLocale }) {
+export async function MarketingIndustries({ locale }: { locale: PublicLocale }) {
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const t = copy[locale];
   const signupHref = locale === "en" ? "/en/create-account" : "/skapa-konto";
   const demoHref = locale === "en" ? "/en/demo" : "/demo";
@@ -142,7 +144,7 @@ export function MarketingIndustries({ locale }: { locale: PublicLocale }) {
           <p className={styles.lead}>{t.intro}</p>
           <div className={styles.actions}>
             <ButtonLink href={signupHref}>{t.primary}</ButtonLink>
-            <ButtonLink href={demoHref} variant="secondary">{t.secondary}</ButtonLink>
+            {!consumptionOnly && <ButtonLink href={demoHref} variant="secondary">{t.secondary}</ButtonLink>}
           </div>
         </div>
       </section>
@@ -220,7 +222,7 @@ export function MarketingIndustries({ locale }: { locale: PublicLocale }) {
         </div>
       </section>
 
-      <section className={styles.sectionSoft}>
+      {!consumptionOnly && <section className={styles.sectionSoft}>
         <div className={styles.compactInner}>
           <div className={styles.ctaBand}>
             <h2>{t.finalTitle}</h2>
@@ -231,7 +233,7 @@ export function MarketingIndustries({ locale }: { locale: PublicLocale }) {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
     </main>
   );
 }

@@ -6,6 +6,7 @@ import { DashboardGlobalLocaleBoundary } from "@/components/dashboard/dashboard-
 import { DashboardLanguageSwitchFix } from "@/components/dashboard/dashboard-language-switch-fix";
 import { DashboardOwnerOnboardingBanner } from "@/components/dashboard/dashboard-owner-onboarding-banner";
 import { DashboardStripeCheckoutFix } from "@/components/dashboard/dashboard-stripe-checkout-fix";
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import { SettingsLocaleBoundary } from "@/app/dashboard/installningar/settings-locale-boundary";
 import { SettingsResidualLocaleFix } from "@/app/dashboard/installningar/settings-residual-locale-fix";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess, getUserWorkspaceOptions } from "@/lib/workspace-access";
@@ -21,13 +22,14 @@ export const metadata: Metadata = {
 
 export default async function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const access = await getUserWorkspaceAccess();
+  const consumptionOnly = await isAndroidEmbeddedApp();
 
   if (!access.ok) {
     if (access.reason === "no_session") redirect("/logga-in");
     return (
       <DashboardShell>
         <DashboardLanguageSwitchFix />
-        <DashboardStripeCheckoutFix />
+        {!consumptionOnly && <DashboardStripeCheckoutFix />}
         <DashboardGlobalLocaleBoundary>
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <p className="text-sm font-semibold text-slate-900">Åtkomst saknas</p>
@@ -46,7 +48,7 @@ export default async function DashboardLayout({ children }: Readonly<{ children:
   return (
     <DashboardShell workspaceName={access.workspaceName} workspaceId={access.workspaceId} workspaceOptions={workspaceOptions} moduleAccess={moduleAccess} enabledFeatures={enabledFeatures} canManageSettings={canManageSettings} restaurantEnabled={restaurantEnabled} mariaEnabled={(process.env.VERCEL_ENV === "preview" || process.env.VERCEL_ENV === "production") && canManageSettings && access.workspaceSlug === "makeup-by-maria"}>
       <DashboardLanguageSwitchFix />
-      <DashboardStripeCheckoutFix />
+      {!consumptionOnly && <DashboardStripeCheckoutFix />}
       <DashboardGlobalLocaleBoundary>
         <DashboardOwnerOnboardingBanner canManageSettings={canManageSettings} />
         <SettingsLocaleBoundary>

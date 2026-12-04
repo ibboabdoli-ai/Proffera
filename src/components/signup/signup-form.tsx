@@ -11,6 +11,7 @@ export type SignupLocale = "sv" | "en";
 type SignupFormProps = {
   locale: SignupLocale;
   initialPlan: CheckoutPlanKey;
+  consumptionOnly?: boolean;
   sessionUser?: {
     name: string;
     email: string;
@@ -28,6 +29,7 @@ const copy = {
     city: "Ort",
     phone: "Telefon",
     plan: "Plan efter provperioden",
+    trialPlan: "Plan att prova gratis",
     starter: `Starter – från ${getCheckoutPlanPriceLabel("starter", "SEK", "sv")}`,
     professional: `Professional – från ${getCheckoutPlanPriceLabel("professional", "SEK", "sv")}`,
     submit: "Starta 14 dagar gratis",
@@ -48,6 +50,7 @@ const copy = {
     city: "City",
     phone: "Phone",
     plan: "Plan after the trial",
+    trialPlan: "Plan to try for free",
     starter: `Starter – from ${getCheckoutPlanPriceLabel("starter", "SEK", "en")}`,
     professional: `Professional – from ${getCheckoutPlanPriceLabel("professional", "SEK", "en")}`,
     submit: "Start 14-day free trial",
@@ -141,7 +144,7 @@ export async function submitSignup(
   return { accountReady, error: null };
 }
 
-export function SignupForm({ locale, initialPlan, sessionUser }: SignupFormProps) {
+export function SignupForm({ locale, initialPlan, sessionUser, consumptionOnly = false }: SignupFormProps) {
   const text = copy[locale];
   const [contactName, setContactName] = useState(sessionUser?.name ?? "");
   const [companyName, setCompanyName] = useState("");
@@ -205,7 +208,7 @@ export function SignupForm({ locale, initialPlan, sessionUser }: SignupFormProps
 
   const safeLocale: SignupLocale = locale === "en" ? "en" : "sv";
   const safePlan: CheckoutPlanKey = plan === "professional" ? "professional" : "starter";
-  const loginHref = `/logga-in?lang=${safeLocale}&plan=${safePlan}`;
+  const loginHref = consumptionOnly ? `/logga-in?lang=${safeLocale}` : `/logga-in?lang=${safeLocale}&plan=${safePlan}`;
 
   return (
     <aside className={authStyles.card}>
@@ -250,10 +253,10 @@ export function SignupForm({ locale, initialPlan, sessionUser }: SignupFormProps
         </div>
 
         <div className={authStyles.field}>
-          <label htmlFor="signup-plan" className={authStyles.label}>{text.plan}</label>
+          <label htmlFor="signup-plan" className={authStyles.label}>{consumptionOnly ? text.trialPlan : text.plan}</label>
           <select id="signup-plan" value={plan} onChange={(event) => setPlan(event.target.value as CheckoutPlanKey)} disabled={isPending} className={authStyles.select}>
-            <option value="starter">{text.starter}</option>
-            <option value="professional">{text.professional}</option>
+            <option value="starter">{consumptionOnly ? "Starter" : text.starter}</option>
+            <option value="professional">{consumptionOnly ? "Professional" : text.professional}</option>
           </select>
         </div>
 

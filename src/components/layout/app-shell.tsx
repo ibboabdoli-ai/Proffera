@@ -11,7 +11,7 @@ import {
   resolvePublicRequestLocale,
 } from "@/lib/public-locale";
 
-export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AppShell({ children, consumptionOnly = false }: Readonly<{ children: React.ReactNode; consumptionOnly?: boolean }>) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const locale = resolvePublicRequestLocale(pathname, searchParams.get("lang"));
@@ -65,9 +65,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
   return (
     <>
-      <Header locale={locale} />
+      <Header locale={locale} consumptionOnly={consumptionOnly} />
       <main>{children}</main>
-      <Footer locale={locale} marketplace={marketplace} />
+      <Footer locale={locale} marketplace={marketplace} consumptionOnly={consumptionOnly} />
     </>
   );
 }
