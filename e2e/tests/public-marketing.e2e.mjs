@@ -1,6 +1,26 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public marketplace smoke", () => {
+  for (const [route, locale, label] of [
+    ["/", "sv", "Hämta Android-appen på Google Play"],
+    ["/en", "en", "Get the Android app on Google Play"],
+  ]) {
+    test(`offers the Swedish Google Play listing on ${route} outside the Android app`, async ({ page }) => {
+      await page.goto(route);
+      const link = page.getByRole("link", { name: label, exact: true });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", `https://play.google.com/store/apps/details?id=se.proffera.app&hl=${locale}&gl=SE`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeInViewport();
+
+      await page.setExtraHTTPHeaders({ "X-Requested-With": "se.proffera.app" });
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(link).toHaveCount(0);
+    });
+  }
+
   for (const route of ["/", "/en", "/foretag/listad", "/en/companies"]) {
     test(`mobile search text remains at least 16px while typing on ${route}`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });

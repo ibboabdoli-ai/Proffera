@@ -8,6 +8,7 @@ import {
   House,
   PaintRoller,
   Search,
+  Smartphone,
   Snowflake,
   Sparkles,
   Sprout,
@@ -21,6 +22,7 @@ import {
   directoryPaths,
 } from "@/components/company-directory/public-directory-copy";
 import { PublicDirectorySearchForm } from "@/components/company-directory/public-directory-search-form";
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { PublicLocale } from "@/lib/public-locale";
 
 import styles from "./marketplace-home.module.css";
@@ -34,6 +36,7 @@ type MarketplaceHomeCopy = {
   eyebrow: string;
   title: string;
   lead: string;
+  androidInstall: string;
   trust: string[];
   categoriesTitle: string;
   categoriesLead: string;
@@ -68,6 +71,7 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
     eyebrow: "Lokala företag. Verifierade uppgifter.",
     title: "Vad behöver du hjälp med?",
     lead: "Hitta företag, boka tid eller få offerter – gratis.",
+    androidInstall: "Hämta Android-appen på Google Play",
     trust: ["Gratis att söka", "Företagsuppgifter verifierade", "Boka tid · Begär offert · Se omdömen"],
     categoriesTitle: "Populära tjänster",
     categoriesLead: "Välj en tjänst eller skriv själv vad du behöver hjälp med.",
@@ -115,6 +119,7 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
     eyebrow: "Local businesses. Verified details.",
     title: "What do you need help with?",
     lead: "Find businesses, book an appointment or request quotes – free.",
+    androidInstall: "Get the Android app on Google Play",
     trust: ["Free to search", "Verified company details", "Book appointment · Request quote · View reviews"],
     categoriesTitle: "Popular services",
     categoriesLead: "Choose a service or type what you need help with.",
@@ -175,8 +180,9 @@ const categoryIcons = [
 
 const stepIcons = [Search, Store, CheckCircle2] as const;
 
-export function MarketplaceHome({ locale }: { locale: PublicLocale }) {
+export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
   const t = copy[locale];
+  const insideAndroidApp = await isAndroidEmbeddedApp();
   const paths = directoryPaths[locale];
   const businessHref = locale === "en" ? "/en/for-business" : "/for-foretag";
   const loginHref = locale === "en" ? "/logga-in?lang=en" : "/logga-in?lang=sv";
@@ -213,6 +219,14 @@ export function MarketplaceHome({ locale }: { locale: PublicLocale }) {
                 </span>
               ))}
             </div>
+            {!insideAndroidApp && (
+              <a
+                className={`${styles.textLink} ${styles.installLink}`}
+                href={`https://play.google.com/store/apps/details?id=se.proffera.app&hl=${locale}&gl=SE`}
+              >
+                <Smartphone aria-hidden="true" />{t.androidInstall}
+              </a>
+            )}
           </div>
 
           <div className={styles.heroVisual} aria-hidden="true">
