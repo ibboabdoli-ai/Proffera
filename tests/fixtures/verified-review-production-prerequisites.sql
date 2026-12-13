@@ -14,6 +14,7 @@ create table admin_audit_logs (
   admin_user_id text,
   action text not null,
   reason text not null default '',
+  previous_value jsonb,
   new_value jsonb,
   created_at timestamptz not null default now()
 );

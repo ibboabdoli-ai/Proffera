@@ -42,6 +42,7 @@ vi.mock("@neondatabase/serverless", () => ({
 }));
 
 import { processBookingReminders } from "@/lib/booking-reminders";
+import { reviewFixture } from "@/lib/play-review-fixture";
 import { createCustomerCalendarToken } from "@/lib/customer-calendar";
 
 const RUN_POSTGRES_INTEGRATION =
@@ -194,6 +195,26 @@ if (RUN_POSTGRES_INTEGRATION) {
       const secondCustomerId = randomUUID();
       firstBookingId = randomUUID();
       secondBookingId = randomUUID();
+
+      // These rows exist only in this test's disposable PostgreSQL container.
+      // Both channels and automatic completion are enabled to exercise the scheduler guard.
+      await setupClient.query(
+        "insert into workspaces (id,slug,name,company_name,primary_city,status) values($1,'review-fixture','Example','Example','Stockholm','active')",
+        [reviewFixture.workspaceId],
+      );
+      await setupClient.query(
+        "insert into workspace_booking_reminder_settings(workspace_id,is_enabled,hours_before,email_enabled,sms_enabled,auto_complete_enabled) values($1,true,24,true,true,true)",
+        [reviewFixture.workspaceId],
+      );
+      await setupClient.query(
+        "insert into customers(id,workspace_id,name,email,phone,status) values($1,$2,'Example','qa@example.test','+46700000003','active')",
+        [reviewFixture.customerId, reviewFixture.workspaceId],
+      );
+      await setupClient.query(`
+        insert into bookings(id,workspace_id,customer_id,title,service,city,status,starts_at,ends_at,source) values
+          ($1,$2,$3,'Upcoming example','Service','Stockholm','confirmed',now()+interval '23 hours 30 minutes',now()+interval '25 hours','manual'),
+          ($4,$2,$3,'Past example','Service','Stockholm','confirmed',now()-interval '2 hours',now()-interval '1 hour','manual')
+      `, [reviewFixture.bookingId, reviewFixture.workspaceId, reviewFixture.customerId, randomUUID()]);
 
       await setupClient.query(`
         insert into workspaces (id, slug, name, company_name, primary_city, status)

@@ -78,6 +78,13 @@ describe("company directory service taxonomy", () => {
     expect(mapPrimarySniToDirectorySearchService("43.210")).toBe("elinstallation");
   });
 
+  it("searches the existing Snickeri category for Bygg without classifying providers", () => {
+    expect(resolveDirectoryServiceQuery("Bygg")).toEqual({
+      kind: "category",
+      categorySlug: "snickeri",
+    });
+  });
+
   it("keeps fine-grained services available without inferring them from broad SNI", () => {
     expect(getDirectoryServiceDefinition("hemstadning")?.parentServiceSlug).toBe("lokalvard");
     expect(getDirectoryServiceDefinition("flyttstadning")?.parentServiceSlug).toBe("lokalvard");

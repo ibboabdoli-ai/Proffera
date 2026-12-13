@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type Stripe from "stripe";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { canCreateServiceJobPayment } from "@/lib/service-job-payment-policy";
 import { hasWorkspaceFeature } from "@/lib/workspace-entitlements";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
@@ -69,6 +70,7 @@ export async function createWorkspaceServiceJobPaymentLink(jobId: string, origin
   const access = await getUserWorkspaceAccess();
   if (!sql || !access.ok || !canManageWorkspaceSettings(access)) throw new Error("forbidden");
   if (!(await hasWorkspaceFeature("payments"))) throw new Error("locked");
+  if (isPlayReviewWorkspace(access.workspaceId)) throw new Error("test_workspace");
 
   const account = await getWorkspacePaymentAccount(access.workspaceId);
   if (!account?.ready) throw new Error("connect_not_ready");
@@ -161,7 +163,7 @@ export async function getPublicServiceJobPayment(rawToken: string) {
       and payment.status in ('pending', 'paid')
     limit 1
   `;
-  if (!rows[0]) return null;
+  if (!rows[0] || isPlayReviewWorkspace(String(rows[0].workspace_id))) return null;
   const row = rows[0];
   return {
     id: String(row.id),

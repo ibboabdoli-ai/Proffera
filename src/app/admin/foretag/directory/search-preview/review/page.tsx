@@ -1,6 +1,10 @@
 import Link from "next/link";
 
 import { requireSuperAdmin } from "@/lib/admin-authorization";
+import {
+  DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES,
+  DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS,
+} from "@/lib/company-directory-geocoding";
 import { getSql } from "@/lib/db/server";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +34,7 @@ export default async function DirectoryGeocodingReviewPage() {
             profile.organization_number,
             location.geocode_source,
             location.geocoded_at,
+            scb.provenance #>> '{workplaceChangedAt}' as scb_workplace_changed_at,
             case
               when jsonb_typeof(scb.workplaces) is distinct from 'array' then false
               when jsonb_array_length(scb.workplaces) <> 1 then false
@@ -77,7 +82,11 @@ export default async function DirectoryGeocodingReviewPage() {
         )
           and not (
             has_safe_workplace
-            and geocode_source not like 'lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:%'
+            and (
+              geocode_source not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
+              or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
+              or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
+            )
           )
         order by display_name, id
       `

@@ -1,7 +1,11 @@
-import {
-  persistQuoteRequestStatusChange,
-  type QuoteRequestStatusSql,
-} from "@/features/admin/quote-request-status";
+import type { QuoteRequestStatusSql } from "@/features/admin/quote-request-status";
+
+const pilotScopes = ["held", "allowlist"];
+const openStatuses = ["draft", "submitted", "pending_review", "approved", "matched", "answered"];
+
+export function canCancelMarketplacePilot(scope: string, status: string) {
+  return pilotScopes.includes(scope) && (status === "cancelled" || openStatuses.includes(status));
+}
 
 // Separate committed statements avoid quote-row -> invitation-row inversion
 // with offer insertion, which locks the invitation before the quote. Once the
@@ -13,9 +17,27 @@ export async function cancelMarketplacePilotRequest(input: {
   adminUserId: string;
 }) {
   const { sql, requestId, adminUserId } = input;
-  await persistQuoteRequestStatusChange({
-    sql, requestId, adminUserId, nextStatus: "cancelled",
-  });
+  await sql`
+    with previous as (
+      select id, reference_id, status
+        from quote_requests
+       where id = ${requestId}::uuid
+         and marketplace_outreach_scope = any(${pilotScopes}::text[])
+         and status = any(${openStatuses}::text[])
+       for update
+    ), closed as (
+      update quote_requests request
+         set status = 'cancelled', updated_at = now()
+        from previous
+       where request.id = previous.id
+       returning request.id, previous.reference_id, previous.status
+    )
+    insert into admin_audit_logs (admin_user_id, action, reason, previous_value, new_value)
+    select ${adminUserId}, 'quote_request.status_updated', 'Marketplace pilot cancellation',
+           jsonb_build_object('request_id', id, 'reference_id', reference_id, 'status', status),
+           jsonb_build_object('request_id', id, 'reference_id', reference_id, 'status', 'cancelled')
+      from closed
+  `;
 
   const rows = await sql`
     with revoked as (
@@ -30,6 +52,7 @@ export async function cancelMarketplacePilotRequest(input: {
          and exists (
            select 1 from quote_requests request
             where request.id = invitation.quote_request_id and request.status = 'cancelled'
+              and request.marketplace_outreach_scope = any(${pilotScopes}::text[])
          )
        returning invitation.id
     ), audited as (
@@ -41,7 +64,8 @@ export async function cancelMarketplacePilotRequest(input: {
         from revoked
       returning id
     )
-    select (select status from quote_requests where id = ${requestId}::uuid) as request_status,
+    select (select status from quote_requests where id = ${requestId}::uuid
+              and marketplace_outreach_scope = any(${pilotScopes}::text[])) as request_status,
            count(*)::int as revoked_count
       from revoked
   `;

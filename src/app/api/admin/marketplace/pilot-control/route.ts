@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { cancelMarketplacePilotRequest } from "@/features/admin/marketplace-pilot-cancellation";
+import { canCancelMarketplacePilot, cancelMarketplacePilotRequest } from "@/features/admin/marketplace-pilot-cancellation";
 import { getAdminForArea } from "@/lib/admin-authorization";
 import { getSql } from "@/lib/db/server";
 
@@ -67,6 +67,9 @@ export async function POST(request: Request) {
     if (!quote || !uuidPattern.test(String(quote.id))) return redirectToPilot(request, "not_found", reference);
 
     if (action === "cancel") {
+      if (!canCancelMarketplacePilot(String(quote.marketplace_outreach_scope), String(quote.status))) {
+        return redirectToPilot(request, "not_cancellable", reference);
+      }
       // Stop new dispatch claims first. If cancellation then fails, the global
       // stop remains active and the operator can retry without new outreach.
       await sql`
@@ -125,8 +128,8 @@ export async function POST(request: Request) {
           insert into admin_audit_logs (admin_user_id, action, reason, previous_value, new_value)
           select ${admin.userId}, 'marketplace.pilot_recipient_approved',
                  'Owner-approved pilot recipient',
-                 jsonb_build_object('reference_id', ${reference}),
-                 jsonb_build_object('reference_id', ${reference}, 'profile_id', approved.profile_id,
+                 jsonb_build_object('reference_id', ${reference}::text),
+                 jsonb_build_object('reference_id', ${reference}::text, 'profile_id', approved.profile_id,
                                     'email', approved.email_normalized)
             from approved
           returning id
@@ -156,8 +159,8 @@ export async function POST(request: Request) {
           insert into admin_audit_logs (admin_user_id, action, reason, previous_value, new_value)
           select ${admin.userId}, 'marketplace.pilot_hold_released',
                  'Explicit normal matching release after pilot pause',
-                 jsonb_build_object('reference_id', ${reference}, 'scope', 'held'),
-                 jsonb_build_object('reference_id', ${reference}, 'scope', 'normal')
+                 jsonb_build_object('reference_id', ${reference}::text, 'scope', 'held'),
+                 jsonb_build_object('reference_id', ${reference}::text, 'scope', 'normal')
             from released
           returning id
         )

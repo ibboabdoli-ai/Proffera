@@ -9,6 +9,8 @@ import {
   DIRECTORY_PROVIDER_GEOCODING_MAX_BATCH,
   geocodeDirectoryProviderPointsFromAdmin,
 } from "@/lib/company-directory-geocoding";
+import { parseDirectoryGeocodingSettings } from "@/lib/company-directory-geocoding-settings";
+import { getSql } from "@/lib/db/server";
 import {
   ADMIN_DIRECTORY_NEARBY_COOKIE,
   buildAdminNearbySearchDestination,
@@ -58,6 +60,39 @@ export async function geocodeDirectoryProviderPointsAction() {
   }
 
   redirect(destination);
+}
+
+export async function saveAutomaticDirectoryGeocodingSettingsAction(formData: FormData) {
+  const admin = await requireSuperAdmin();
+  const settings = parseDirectoryGeocodingSettings(formData.get("batchSize"), formData.get("durationSeconds"));
+  const settingsDestination = (status: string) =>
+    `${ADMIN_DIRECTORY_NEARBY_COOKIE_PATH}?geocodingSettings=${status}#automatic-geocoding`;
+  if (!settings) redirect(settingsDestination("invalid"));
+
+  const sql = getSql();
+  if (!sql) redirect(settingsDestination("failed"));
+
+  try {
+    await sql`
+      with saved as (
+        insert into company_directory_geocoding_settings (singleton, batch_size, duration_seconds)
+        values (true, ${settings.batchSize}, ${settings.durationSeconds})
+        on conflict (singleton) do update set
+          batch_size = excluded.batch_size, duration_seconds = excluded.duration_seconds
+        where (company_directory_geocoding_settings.batch_size, company_directory_geocoding_settings.duration_seconds)
+          is distinct from (excluded.batch_size, excluded.duration_seconds)
+        returning batch_size, duration_seconds
+      )
+      insert into admin_audit_logs (admin_user_id, action, reason, new_value)
+      select ${admin.userId}, 'directory_geocoding.settings_updated', 'Updated automatic directory geocoding limits',
+        jsonb_build_object('batchSize', batch_size, 'durationSeconds', duration_seconds)
+      from saved
+    `;
+  } catch {
+    redirect(settingsDestination("failed"));
+  }
+
+  redirect(settingsDestination("saved"));
 }
 
 /** Stores a validated Nearby position briefly and redirects without exposing coordinates in the URL. */

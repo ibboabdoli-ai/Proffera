@@ -318,6 +318,12 @@
   text-decoration: underline;
 }
 
+.installLink {
+  align-self: flex-start;
+  margin-top: 4px;
+  white-space: normal;
+}
+
 .textLink svg {
   width: 15px;
   height: 15px;

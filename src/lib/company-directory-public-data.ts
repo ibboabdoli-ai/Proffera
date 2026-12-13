@@ -403,7 +403,7 @@ async function getSafeClaimedDirectoryFallback(slug: string): Promise<PublicDire
       select public_url, media_kind, attribution, is_actual_business_media
       from company_directory_media
       where profile_id = profile.id and publication_status = 'published'
-      order by is_primary desc, is_actual_business_media desc, created_at desc
+      order by is_actual_business_media desc, is_primary desc, created_at desc
       limit 1
     ) media on true
     where profile.public_slug = ${normalized}

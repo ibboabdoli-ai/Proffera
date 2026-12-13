@@ -7,6 +7,7 @@ const adminLinks = [
   { href: "/admin/foretag/directory", label: "Directory" },
   { href: "/admin/foretag/directory/scb", label: "SCB" },
   { href: "/admin/foretag/directory/details", label: "Fullständigt underlag" },
+  { href: "/admin/foretag/directory/logotyper", label: "Logotyper" },
 ];
 
 export default function DirectoryAdminLayout({ children }: { children: ReactNode }) {

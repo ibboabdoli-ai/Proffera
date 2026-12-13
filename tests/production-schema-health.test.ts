@@ -114,23 +114,24 @@ describe("Production schema health", () => {
       "20261111_0077",
       "20261111_0078",
       "20261201_0079",
+      "20261202_0080",
     ]);
   });
 
-  it("fails closed when reversible booking archive migration 0078 is missing", async () => {
+  it.each(["20261111_0078", "20261202_0080"])("fails closed when migration %s is missing", async (missingKey) => {
     const query = vi.fn()
       .mockResolvedValueOnce({ rows: contractRows() })
       .mockResolvedValueOnce({
         rows: REQUIRED_PRODUCTION_MIGRATIONS
-          .filter((migration_key) => migration_key !== "20261111_0078")
+          .filter((migration_key) => migration_key !== missingKey)
           .map((migration_key) => ({ migration_key })),
       });
 
     const result = await inspectProductionSchema(query);
 
     expect(result.ok).toBe(false);
-    expect(result.missingMigrations).toEqual(["20261111_0078"]);
-    expect(result.requiredMigrations).toContain("20261111_0078");
+    expect(result.missingMigrations).toEqual([missingKey]);
+    expect(result.requiredMigrations).toContain(missingKey);
   });
 
   it("fails closed before Marketplace pilot guard migration 0079 is applied", async () => {

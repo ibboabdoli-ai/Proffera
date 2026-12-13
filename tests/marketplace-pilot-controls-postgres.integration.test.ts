@@ -195,6 +195,23 @@ if (RUN) {
         .rejects.toThrow(/marketplace_pilot_cancel_terminal/);
     });
 
+    it("preserves an ordinary request and its invitation on a stale cancellation attempt", async () => {
+      await db.query("update marketplace_outreach_control set paused = true");
+      const quote = await createQuote();
+      await db.query("update quote_requests set marketplace_outreach_scope = 'normal' where id = $1", [quote]);
+      await db.query("update marketplace_outreach_control set paused = false");
+      const invitation = await invite(quote, await createProfile(), "unused@example.test");
+      await expect(cancelMarketplacePilotRequest({
+        sql: sqlTag(db), requestId: quote, adminUserId: "synthetic-owner",
+      })).rejects.toThrow("marketplace_pilot_cancellation_not_persisted");
+      const state = await db.query(`
+        select request.status, invitation.token_hash
+          from quote_requests request join marketplace_quote_invitations invitation on invitation.quote_request_id = request.id
+         where request.id = $1
+      `, [quote]);
+      expect(state.rows).toEqual([{ status: "submitted", token_hash: invitation.rows[0]?.token_hash }]);
+    });
+
     it("commits quote closure while an offer path holds its invitation row", async () => {
       await db.query("update marketplace_outreach_control set paused = true");
       const quote = await createQuote();

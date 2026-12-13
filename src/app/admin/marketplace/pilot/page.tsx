@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { canCancelMarketplacePilot } from "@/features/admin/marketplace-pilot-cancellation";
 import { requireSuperAdmin } from "@/lib/admin-authorization";
 import { getSql } from "@/lib/db/server";
 
@@ -11,6 +12,7 @@ const messages: Record<string, string> = {
   approved: "Mottagaren har lagts till. Förfrågan kan nu nå endast godkända mottagare när pausen hävs.",
   cancelled: "Marketplace är pausad. Förfrågan är avbruten och öppna inbjudningslänkar är återkallade.",
   released: "Förfrågan har återgått till vanlig matchning när pausen hävs.",
+  not_cancellable: "Endast öppna pilotförfrågningar kan avbrytas. Återkallelse kan upprepas för en avbruten pilotförfrågan.",
   not_approved: "Mottagaren kunde inte godkännas. Kontrollera paus, status och företagets behörighet.",
   not_released: "Förfrågan kunde inte frigöras. Kontrollera paus och status.",
   not_found: "Förfrågan hittades inte.",
@@ -100,11 +102,13 @@ export default async function MarketplacePilotPage({
                   <button type="submit">Frigör från paus</button>
                 </form>
               ) : null}
-              <form method="post" action="/api/admin/marketplace/pilot-control">
-                <input type="hidden" name="action" value="cancel" />
-                <input type="hidden" name="reference" value={safeReference} />
-                <button type="submit">{quote.status === "cancelled" ? "Försök återkalla inbjudningar igen" : "Avbryt förfrågan och återkalla inbjudningar"}</button>
-              </form>
+              {canCancelMarketplacePilot(String(quote.marketplace_outreach_scope), String(quote.status)) ? (
+                <form method="post" action="/api/admin/marketplace/pilot-control">
+                  <input type="hidden" name="action" value="cancel" />
+                  <input type="hidden" name="reference" value={safeReference} />
+                  <button type="submit">{quote.status === "cancelled" ? "Försök återkalla inbjudningar igen" : "Avbryt förfrågan och återkalla inbjudningar"}</button>
+                </form>
+              ) : null}
             </section>
           ) : safeReference ? <p>Ingen förfrågan med den referensen.</p> : null}
         </>

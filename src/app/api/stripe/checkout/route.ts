@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 
 import { isCheckoutPlanKey } from "@/lib/billing-plans";
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import {
   getStripeClient,
   getStripePriceIdForPlan,
@@ -32,6 +34,7 @@ function isMissingStripeResource(error: unknown) {
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 
@@ -69,6 +72,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return fail("Endast arbetsytans Owner kan starta ett abonnemang.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return fail("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   if (!isCheckoutPlanKey(planKeyValue)) {
     return fail("Välj en tillgänglig plan.", 400);

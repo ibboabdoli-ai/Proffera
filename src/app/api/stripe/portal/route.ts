@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getStripeClient } from "@/lib/stripe";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
 
@@ -11,6 +13,7 @@ function jsonError(message: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 
@@ -23,6 +26,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return jsonError("Endast arbetsytans Owner kan hantera abonnemanget.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return jsonError("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   const sql = getSql();
   const stripe = getStripeClient();

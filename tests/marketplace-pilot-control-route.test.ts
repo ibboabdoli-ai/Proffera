@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/admin-authorization", () => ({ getAdminForArea: mocks.getAdminForArea }));
 vi.mock("@/lib/db/server", () => ({ getSql: mocks.getSql }));
-vi.mock("@/features/admin/marketplace-pilot-cancellation", () => ({
+vi.mock("@/features/admin/marketplace-pilot-cancellation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/features/admin/marketplace-pilot-cancellation")>(),
   cancelMarketplacePilotRequest: mocks.cancelMarketplacePilotRequest,
 }));
 

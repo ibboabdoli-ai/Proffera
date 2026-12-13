@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { canShowReviewLinkControl } from "@/lib/play-review-booking";
+import { ReviewLinkControl } from "./review-link-control";
 import {
   Activity,
   ArrowLeft,
@@ -642,6 +644,7 @@ export default async function BookingDetailPage({ params, searchParams }: Bookin
   return <div className="grid gap-6">
     <DashboardPageHeader eyebrow={isEnglish ? "Booking profile" : "Bokningsprofil"} title={booking.title} description={isEnglish ? "View the booking details, connected customer and history. Change the status or reschedule the time securely." : "Se bokningens viktigaste uppgifter, kopplad kund och historik. Ändra status eller flytta tiden kontrollerat."} icon={CalendarClock} actions={<Link href={withLang("/dashboard/bokningar", locale)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-[#d5ddd3] bg-surface px-4 py-2.5 text-sm font-bold text-brand"><ArrowLeft className="h-4 w-4" />{isEnglish ? "Back to bookings" : "Tillbaka till bokningar"}</Link>} />
     <DashboardActionFeedback statusMessage={successMessage} alertMessage={errorMessage ?? mariaRescheduleMailWarning ?? mariaEmailWarning} />
+    {canShowReviewLinkControl(access, booking.id, customer?.id) && <ReviewLinkControl english={isEnglish} />}
     {access.workspaceSlug === "makeup-by-maria" && canManageWorkspaceMembers(access)
       && ["cancelled","completed","no_show"].includes(booking.status) ? (
       <BookingSoftDeleteControl bookingId={booking.id} action="hide" en={isEnglish} />

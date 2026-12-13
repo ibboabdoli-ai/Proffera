@@ -30,6 +30,7 @@ export const REQUIRED_PRODUCTION_MIGRATIONS = [
   // Marketplace pilot code must not run before its outreach and cancellation
   // database guards are installed and recorded in Production.
   "20261201_0079",
+  "20261202_0080",
 ] as const;
 
 type QueryExecutor = (

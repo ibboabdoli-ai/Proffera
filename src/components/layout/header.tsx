@@ -18,6 +18,7 @@ import {
 
 type HeaderProps = {
   locale: PublicLocale;
+  consumptionOnly?: boolean;
 };
 
 const marketplaceNavigation = {
@@ -35,14 +36,14 @@ const marketplaceNavigation = {
   ],
 } as const;
 
-export function Header({ locale }: HeaderProps) {
+export function Header({ locale, consumptionOnly = false }: HeaderProps) {
   const pathname = usePathname();
   const menuRef = useRef<HTMLDetailsElement>(null);
   const copy = localeCopy[locale];
   const marketplaceHome = pathname === "/" || pathname === "/en";
   const marketplaceSearch = pathname === "/foretag/listad" || pathname === "/en/companies";
   const marketplaceContext = marketplaceHome || marketplaceSearch || isAuthSurfacePath(pathname);
-  const navigation = marketplaceContext ? marketplaceNavigation[locale] : getPublicNavigation(locale);
+  const navigation = marketplaceContext ? marketplaceNavigation[locale] : getPublicNavigation(locale, consumptionOnly);
   const alternateLocalePath = getAlternateLocalePath(pathname);
   const homeHref = getLocalizedRoute("/", locale);
   const signupHref = getLocalizedRoute("/skapa-konto", locale);
