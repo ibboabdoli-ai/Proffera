@@ -71,9 +71,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ];
   }
 
-  // Company Directory profile/landing URLs are intentionally omitted from the
-  // platform sitemap while pre-launch crawler traffic is creating avoidable
-  // Neon wakeups. Direct routes keep working; this only removes crawl discovery.
+  // Keep the Directory pilot static so sitemap requests do not query the
+  // Directory database for profiles or eligible landings.
+  const isCanonicalHost = hostnameFromHostHeader(host) === new URL(siteConfig.url).hostname;
   const publicBusinessEntries = await getCachedPublicBusinessSitemapEntries();
   const seenBusinesses = new Set<string>();
   const publicBusinessRoutes: MetadataRoute.Sitemap = [];
@@ -105,6 +105,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ];
     }),
     ...swedishOnlyRoutes.map((route) => ({ url: `${siteConfig.url}${route}`, changeFrequency: "monthly" as const, priority: 0.8 })),
+    ...(isCanonicalHost ? [{ url: `${siteConfig.url}${siteConfig.directorySeoPilotPath}` }] : []),
     ...publicBusinessRoutes,
   ];
 }

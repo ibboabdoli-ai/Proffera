@@ -13,6 +13,7 @@ export const siteConfig = {
   description:
     "Proffera hjälper tjänsteföretag att visa tjänster, ta emot bokningar och offertförfrågningar och hantera kunder, uppdrag och uppföljning i ett tydligt arbetsflöde.",
   url: "https://www.proffera.se",
+  directorySeoPilotPath: "/hitta/lokalvard/sodertalje",
   primaryCta: "Starta gratis i 14 dagar",
   providerCta: "Se priser",
 };
