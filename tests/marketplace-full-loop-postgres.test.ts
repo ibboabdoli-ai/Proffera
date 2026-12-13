@@ -48,6 +48,8 @@ import {
 } from "@/lib/marketplace-guest-quote";
 import { getMarketplaceGuestQuoteView as getMarketplaceGuestHumanView } from "@/lib/marketplace-guest-quote-human-view";
 import { processMarketplaceAutoWorker } from "@/lib/marketplace-auto-worker";
+import { requestMarketplaceRematchByCustomerToken } from "@/lib/marketplace-rematch";
+import { prepareMarketplaceRematchWork } from "@/lib/marketplace-rematch-worker";
 import {
   getMarketplaceServiceJobForCustomerToken,
   getMarketplaceServiceJobForGuestToken,
@@ -84,6 +86,7 @@ const migrationFiles = [
   "20260821_0052_marketplace_guest_final_hardening.sql",
   "20260821_0054_marketplace_guest_status_validation.sql",
   "20260821_0056_quote_request_customer_location.sql",
+  "20260822_0059_quote_request_verified_address.sql",
   "20260822_0060_marketplace_customer_comparison.sql",
 ] as const;
 
@@ -422,6 +425,38 @@ if (RUN_POSTGRES_INTEGRATION) {
         where request.reference_id = $1
       `, [reference]);
       expect(state.rows).toEqual([{ status: "submitted", marketplace_outreach_scope: "normal", paused: false }]);
+    });
+
+    it.each(["normal", "allowlist"])("releases a paused draft rematch only when its source is unrestricted (%s)", async (sourceScope) => {
+      const guestToken = "m".repeat(43);
+      const { quoteRequestId } = await insertAuthorityRaceInvitation(guestToken, "rematch");
+      await client.query("update quote_requests set marketplace_outreach_scope = $1 where id = $2", [sourceScope, quoteRequestId]);
+      const offer = await submitMarketplaceGuestQuote({
+        token: guestToken, priceKind: "fixed", amountMinor: 125000, availableDate: null, companyNote: "Syntetisk offert.",
+      });
+      if (!offer.ok) throw new Error(offer.code);
+      expect(await notifyMarketplaceCustomerOfferAvailableFromGuestToken({ guestToken, baseUrl })).toMatchObject({ ok: true });
+      const customerToken = tokenFromUrl(mocks.sendMarketplaceCustomerComparisonEmail.mock.calls[0]?.[0].comparisonUrl, "/offert/jamfor/");
+      expect(await selectMarketplaceCustomerOffer(customerToken, offer.offerId)).toMatchObject({ ok: true });
+      expect(await transitionMarketplaceServiceJobByGuestToken({
+        token: guestToken, nextStatus: "provider_cancelled", reason: "Synthetic cancellation",
+      })).toMatchObject({ ok: true });
+
+      expect(await pilotControl("pause")).toBe("paused");
+      const replacement = await requestMarketplaceRematchByCustomerToken({ token: customerToken });
+      if (!replacement.ok) throw new Error(replacement.code);
+      const { rematchQuoteRequestId, rematchReferenceId } = replacement.rematch;
+      const state = () => client.query("select status, marketplace_outreach_scope from quote_requests where id = $1", [rematchQuoteRequestId]);
+      expect((await state()).rows).toEqual([{ status: "draft", marketplace_outreach_scope: "held" }]);
+      const ordinary = sourceScope === "normal";
+      expect(await pilotControl("release", { reference: rematchReferenceId, confirmOpenMatching: "yes" }))
+        .toBe(ordinary ? "released" : "not_released");
+      expect(await pilotControl("resume")).toBe("resumed");
+      expect((await prepareMarketplaceRematchWork()).has(rematchQuoteRequestId)).toBe(ordinary);
+      expect((await state()).rows).toEqual([ordinary
+        ? { status: "submitted", marketplace_outreach_scope: "normal" }
+        : { status: "draft", marketplace_outreach_scope: "held" }]);
+      expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
     });
 
     it("cancels a held quote through the operator route, stops dispatch and allows a retry", async () => {

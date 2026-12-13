@@ -146,7 +146,7 @@ export async function POST(request: Request) {
              set marketplace_outreach_scope = 'normal', updated_at = now()
            where id = ${String(quote.id)}::uuid
              and marketplace_outreach_scope = 'held'
-             and status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')
+             and status in ('draft', 'submitted', 'pending_review', 'approved', 'matched', 'answered')
              and (select paused from marketplace_outreach_control where id = true) = true
              and not exists (
                select 1 from marketplace_rematch_requests rematch
