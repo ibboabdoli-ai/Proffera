@@ -67,6 +67,7 @@ import { mariaDefaultCardCopy } from "@/lib/maria-default-card-copy";
 import { readMariaCardTranslations } from "@/lib/maria-card-translations-db";
 import { saveMariaScheduleAction } from "@/app/dashboard/maria/schedule-actions";
 import { rescheduleMariaDashboardBooking } from "@/lib/maria-dashboard-reschedule";
+import { rescheduleDashboardBooking } from "@/lib/dashboard-booking-reschedule";
 import { BookingTimeConflictError, createDashboardBooking } from "@/lib/dashboard-db";
 import { createDashboardAvailabilityBlock, createDashboardRecurringAvailabilityBlocks } from "@/lib/dashboard-availability-blocks";
 
@@ -194,6 +195,46 @@ function compileSql(strings: TemplateStringsArray, values: unknown[]): Query {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("persists a non-Maria booking reschedule, its linked job and both event histories", async () => {
+    const workspace = randomUUID();
+    const customer = randomUUID();
+    const booking = randomUUID();
+    runtime.workspaceId = workspace;
+    runtime.workspaceSlug = "dashboard-reschedule-test";
+    const year = new Date().getUTCFullYear() + 1;
+    const previousStart = `${year}-01-12T09:00:00.000Z`;
+    const previousEnd = `${year}-01-12T09:30:00.000Z`;
+    const newStart = `${year}-01-13T10:00:00.000Z`;
+    const newEnd = `${year}-01-13T10:30:00.000Z`;
+    const localStart = `${year}-01-13T11:00`;
+
+    await db!.query("insert into workspaces (id, slug, name, status) values ($1, $2, 'QA', 'active')", [workspace, runtime.workspaceSlug]);
+    await db!.query("insert into customers (id, workspace_id, name) values ($1, $2, 'QA customer')", [customer, workspace]);
+    await db!.query(`insert into bookings (id, workspace_id, customer_id, title, status, source, starts_at, ends_at)
+      values ($1, $2, $3, 'QA booking', 'confirmed', 'dashboard_manual', $4, $5)`, [booking, workspace, customer, previousStart, previousEnd]);
+    await db!.query(`insert into workspace_service_jobs (workspace_id, source_type, booking_id, customer_id, title)
+      values ($1, 'booking', $2, $3, 'QA job')`, [workspace, booking, customer]);
+
+    expect(await rescheduleDashboardBooking(booking, localStart)).toMatchObject({ changed: true });
+    expect(await rescheduleDashboardBooking(booking, localStart)).toMatchObject({ changed: false, notification: null });
+    const persisted = await db!.query(`
+      select b.starts_at, b.ends_at, j.scheduled_starts_at, j.scheduled_ends_at,
+             c.metadata as customer_event, e.metadata as job_event
+      from bookings b
+      join workspace_service_jobs j on j.booking_id = b.id
+      join customer_events c on c.booking_id = b.id
+      join workspace_service_job_events e on e.service_job_id = j.id
+      where b.id = $1
+    `, [booking]);
+    const times = { previous_starts_at: previousStart, previous_ends_at: previousEnd, starts_at: newStart, ends_at: newEnd };
+    expect(persisted.rows).toEqual([{
+      starts_at: new Date(newStart), ends_at: new Date(newEnd),
+      scheduled_starts_at: new Date(newStart), scheduled_ends_at: new Date(newEnd),
+      customer_event: { source: "dashboard_manual", event_subtype: "booking_rescheduled", ...times },
+      job_event: { source: "dashboard_booking_reschedule", ...times },
+    }]);
   });
 
   it("records, reads, deduplicates and reverses the human-verified Swish deposit", async () => {
