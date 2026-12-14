@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
+import styles from "./public-site.module.css";
 import { Footer } from "@/components/layout/footer";
 import { isCustomerPortalSelfServicePath, resolvedCustomerPortalShellLanguage } from "@/lib/customer-portal-shell";
 import { Header } from "@/components/layout/header";
@@ -66,7 +67,7 @@ export function AppShell({ children, consumptionOnly = false }: Readonly<{ child
   return (
     <>
       <Header locale={locale} consumptionOnly={consumptionOnly} />
-      <main>{children}</main>
+      <main className={styles.main}>{children}</main>
       <Footer locale={locale} marketplace={marketplace} consumptionOnly={consumptionOnly} />
     </>
   );

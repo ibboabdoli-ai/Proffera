@@ -1,17 +1,24 @@
 .page {
-  --navy: #0a2e63;
-  --blue: #1469d8;
-  --ink: #11213b;
-  --muted: #617085;
-  --line: #dce4ee;
-  --soft: #f6f9fd;
+  --navy: #071e2e;
+  --blue: #795018;
+  --ink: #071e2e;
+  --muted: #536069;
+  --line: #ded8d0;
+  --soft: #fcf8f2;
   --success: #17a672;
   min-height: 100vh;
   background: var(--soft);
   color: var(--ink);
 }
 
-.hero,
+.hero {
+  background: #041d2b;
+  color: #fff;
+}
+.hero .title { color: #fff; }
+.hero .eyebrow { color: #f7ce7d; }
+.hero .lead, .hero .note { color: #eff3f5; }
+
 .sectionWhite {
   border-bottom: 1px solid var(--line);
   background: #fff;
@@ -48,8 +55,9 @@
   margin: .85rem 0 0;
   color: var(--navy);
   font-size: clamp(2.35rem, 5.5vw, 4.6rem);
-  font-weight: 900;
-  letter-spacing: -.05em;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -.025em;
   line-height: .98;
 }
 
@@ -118,7 +126,8 @@
   margin: .55rem 0 0;
   color: var(--navy);
   font-size: clamp(1.9rem, 3.8vw, 3rem);
-  font-weight: 900;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   letter-spacing: -.04em;
   line-height: 1.06;
 }
@@ -263,7 +272,7 @@
   align-items: center;
   justify-content: center;
   border-radius: .7rem;
-  background: #eef5ff;
+  background: #f4ece0;
   color: var(--blue);
 }
 
@@ -320,7 +329,8 @@
   margin: 0;
   color: var(--ink);
   font-size: 1.25rem;
-  font-weight: 900;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
 }
 
 .planPrice {
@@ -445,7 +455,8 @@
   max-width: 44rem;
   color: #fff;
   font-size: clamp(1.8rem, 3.4vw, 2.8rem);
-  font-weight: 900;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   letter-spacing: -.035em;
   line-height: 1.06;
 }

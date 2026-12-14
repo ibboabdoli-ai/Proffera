@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { normalizeDirectoryPublicServiceQuery } from "@/components/company-directory/public-directory-copy";
 import { mapSniToDirectoryCategory } from "@/lib/company-directory-policy";
 import { resolveDirectoryServiceQuery } from "@/lib/company-directory-service-taxonomy";
 
@@ -47,6 +48,16 @@ describe("marketplace-first homepage contract", () => {
       expect(resolveDirectoryServiceQuery(query)).not.toBeNull();
     }
     expect(home).not.toContain('query: "frisor"');
+  });
+
+  it.each([
+    ["sv", "Flytt & transport", "flytthjalp"],
+    ["en", "Moving & transport", "flytthjalp"],
+    ["sv", "Kyla & värmepumpar", "varmepump"],
+    ["en", "Cooling & heat pumps", "varmepump"],
+  ] as const)("resolves the %s homepage suggestion %s", (locale, label, slug) => {
+    const query = normalizeDirectoryPublicServiceQuery(label, locale);
+    expect(resolveDirectoryServiceQuery(query)).toMatchObject({ kind: "service", serviceSlug: slug });
   });
 
   it("supports the customer's hairdresser example through the shared taxonomy", () => {

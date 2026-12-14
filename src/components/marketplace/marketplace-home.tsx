@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { DM_Serif_Display } from "next/font/google";
 import { ArrowRight, ArrowUpRight, CheckCircle2, Search, ShieldCheck, Smartphone, Store } from "lucide-react";
 
 import { serviceCategoryPhoto } from "@/lib/service-category-photo";
@@ -12,13 +11,6 @@ import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { PublicLocale } from "@/lib/public-locale";
 
 import styles from "./marketplace-home.module.css";
-
-const display = DM_Serif_Display({
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-  variable: "--font-marketplace-display",
-});
 
 type ServiceShortcut = {
   shortLabel?: string;
@@ -150,7 +142,7 @@ export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
 
 
   return (
-    <div className={`${styles.page} ${display.variable}`}>
+    <div className={styles.page}>
       <section className={styles.hero}>
         <div className={styles.heroCopy}>
           <h1 className={styles.heroTitle}>

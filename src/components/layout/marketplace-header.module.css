@@ -1,3 +1,9 @@
+.solidHeader {
+  position: relative;
+  z-index: 40;
+  color: #fff;
+  background: #041d2b;
+}
 .header {
   position: absolute;
   inset: 0 0 auto;
@@ -31,6 +37,7 @@
 }
 
 .logo svg { width: 1.5em; }
+.solidHeader .nav { font-size: .88em; gap: 1.65vw; margin-right: 0; }
 .nav { margin-right: 6%; gap: clamp(14px, 2.6vw, 46px); }
 .actions { gap: clamp(12px, 1.75vw, 30px); font-size: .92em; }
 .language, .business { gap: .45em; }
@@ -67,3 +74,41 @@
   [open] .toggle::before { transform: translateY(5px) rotate(45deg); }
   [open] .toggle::after { transform: translateY(-5px) rotate(-45deg); }
 }
+
+.bar .dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + .55rem);
+  width: min(19rem, 93vw);
+  max-height: calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 48px #03172242;
+  border-radius: 18px;
+  padding: 8px 14px 14px;
+  background: #fcf8f2;
+  color: #071e2e;
+  text-shadow: none;
+}
+.dropdown a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 8px;
+  min-height: 48px;
+  border-bottom: 1px solid #ded8d0;
+  font-size: 16px;
+  color: #071e2e;
+  -webkit-text-fill-color: currentColor;
+}
+.dropdown a:hover, .dropdown a:focus-visible { background: #f3eadc; }
+.dropdown svg { width: 18px; height: 18px; }
+.dropdown .menuCta {
+  margin-top: 12px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  border-bottom: 0;
+  background: #071e2e;
+  color: #fff;
+}
+.dropdown .menuCta:is(:hover, :focus-visible) { background: #18415a; }

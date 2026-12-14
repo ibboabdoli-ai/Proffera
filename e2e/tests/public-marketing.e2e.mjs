@@ -135,7 +135,7 @@ test.describe("public marketplace smoke", () => {
     await expect(page.getByLabel("Tjänst")).toHaveValue("Elektriker");
     await expect(page.getByText("Företag som matchar")).toHaveCount(0);
     await page.getByLabel("Din adress").fill("STOCKHOLM");
-    await page.getByRole("button", { name: "Sök", exact: true }).click();
+    await page.getByRole("button", { name: "Sök företag", exact: true }).click();
     await expect(page.locator('p[role="status"]')).toContainText("Ange en fullständig adress");
     const url = new URL(page.url());
     expect(url.searchParams.has("location")).toBe(false);

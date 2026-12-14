@@ -51,8 +51,8 @@ describe("final Proffera design convergence", () => {
     const industries = source("src/components/marketing/marketing-industries.tsx");
     const demo = source("src/components/marketing/marketing-demo.tsx");
 
-    expect(css).toContain("#0a2e63");
-    expect(css).toContain("#1469d8");
+    expect(css).toContain("#071e2e");
+    expect(css).toContain("#f7ce7d");
     expect(css).toContain(".editorialList");
     expect(css).toContain(".valueList");
     expect(css).not.toContain("linear-gradient");

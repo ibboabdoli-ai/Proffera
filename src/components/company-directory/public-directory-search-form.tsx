@@ -39,7 +39,7 @@ export function PublicDirectorySearchForm({
   const [pending, setPending] = useState(false);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const loading = pending || nearbyLoading;
-  const isHome = layout === "home";
+  const isHero = layout === "home" || layout === "hero";
   const heroCopy = locale === "sv"
     ? { service: "T.ex. elektriker eller målare", address: "Gata, postnummer och ort", submit: "Sök företag" }
     : { service: "E.g. electrician or painter", address: "Street, postcode and town", submit: "Find businesses" };
@@ -146,33 +146,31 @@ export function PublicDirectorySearchForm({
   return (
     <div>
       <form ref={formRef} method="post" onSubmit={(event) => { void submitAddressSearch(event); }}
-        className={isHome
+        className={isHero
           ? undefined
-          : layout === "hero"
-            ? "grid gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card lg:grid-cols-2"
-            : "grid gap-3 rounded-panel border border-line bg-surface p-3 text-ink shadow-sm lg:grid-cols-2"}
+          : "grid gap-3 rounded-panel border border-line bg-surface p-3 text-ink shadow-sm lg:grid-cols-2"}
       >
-        <label className={isHome ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
+        <label className={isHero ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
           <span>{t.service}</span>
-          <div className={isHome ? undefined : "relative"}>
-            <Search aria-hidden="true" className={isHome ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
+          <div className={isHero ? undefined : "relative"}>
+            <Search aria-hidden="true" className={isHero ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
             <input name="service" defaultValue={service} list={"directory-service-suggestions-" + locale}
-              autoComplete="off" maxLength={100} placeholder={isHome ? heroCopy.service : t.servicePlaceholder} className={isHome ? undefined : inputStyle + " pl-11"} />
+              autoComplete="off" maxLength={100} placeholder={isHero ? heroCopy.service : t.servicePlaceholder} className={isHero ? undefined : inputStyle + " pl-11"} />
           </div>
           <datalist id={"directory-service-suggestions-" + locale}>
             {serviceSuggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}
           </datalist>
         </label>
-        <label className={isHome ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
+        <label className={isHero ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
           <span>{t.location}</span>
-          <div className={isHome ? undefined : "relative"}>
-            <MapPin aria-hidden="true" className={isHome ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
+          <div className={isHero ? undefined : "relative"}>
+            <MapPin aria-hidden="true" className={isHero ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
             <input name="address" type="text" maxLength={180} autoComplete="street-address"
-              placeholder={isHome ? heroCopy.address : t.locationPlaceholder} className={isHome ? undefined : inputStyle + " pl-11"} />
+              placeholder={nearbyOriginActive ? t.currentPosition : isHero ? heroCopy.address : t.locationPlaceholder} className={isHero ? undefined : inputStyle + " pl-11"} />
           </div>
-          <span className={isHome ? "sr-only" : "text-xs font-normal text-muted"}>{t.addressHelp}</span>
+          <span className={isHero ? "sr-only" : "text-xs font-normal text-muted"}>{t.addressHelp}</span>
         </label>
-        {isHome ? (
+        {isHero ? (
           <label>
             <span>{t.searchRadius}</span>
             <div>
@@ -195,7 +193,7 @@ export function PublicDirectorySearchForm({
             <div className="flex justify-between text-xs text-muted"><span>1 km</span><span>50 km</span></div>
           </div>
         )}
-        {isHome ? (
+        {isHero ? (
           <>
             <button type="button" onClick={useNearby} disabled={loading}>
               <Navigation aria-hidden="true" />{nearbyLoading ? t.loading : t.nearby}

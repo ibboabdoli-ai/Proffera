@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ requestHeaders: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => mock.requestHeaders() }));
 vi.mock("next/font/google", () => ({
+  DM_Serif_Display: () => ({ variable: "test-display" }),
   Hanken_Grotesk: () => ({ variable: "test-font" }),
 }));
 vi.mock("@/components/analytics/posthog-analytics", () => ({

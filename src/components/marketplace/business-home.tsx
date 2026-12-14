@@ -68,27 +68,26 @@ export async function BusinessHome({ locale }: { locale: PublicLocale }) {
 
   return (
     <div className="bg-canvas text-ink">
-      <section className="relative overflow-hidden border-b border-line bg-surface">
-        <div className="absolute right-0 top-0 h-80 w-80 rounded-full bg-brand-soft blur-3xl" aria-hidden="true" />
+      <section className="relative overflow-hidden bg-brand-deep text-white">
         <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:grid lg:grid-cols-[1fr_0.7fr] lg:items-center lg:gap-12 lg:px-8 lg:py-24">
           <div>
-            <p className="text-sm font-black uppercase tracking-[0.14em] text-brand">{t.eyebrow}</p>
-            <h1 className="mt-4 max-w-4xl text-4xl font-black leading-[1.01] tracking-[-0.05em] sm:text-5xl lg:text-6xl">{t.title}</h1>
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-muted">{t.lead}</p>
+            <p className="text-sm font-black uppercase tracking-[0.14em] text-[#f7ce7d]">{t.eyebrow}</p>
+            <h1 className="mt-4 max-w-4xl text-4xl font-normal leading-[1.05] tracking-[-0.025em] sm:text-5xl lg:text-6xl">{t.title}</h1>
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-white/85">{t.lead}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href={signupHref} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-brand px-6 text-sm font-black text-white transition hover:bg-brand-strong">
+              <Link href={signupHref} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-[#f7ce7d] px-6 text-sm font-bold !text-[#071e2e] transition hover:bg-[#ffda93]">
                 {t.primary}<ArrowRight className="h-4 w-4" />
               </Link>
-              {!consumptionOnly && <Link href={pricingHref} className="inline-flex min-h-12 items-center justify-center rounded-control border border-line bg-surface px-6 text-sm font-black text-brand transition hover:bg-brand-soft">
+              {!consumptionOnly && <Link href={pricingHref} className="inline-flex min-h-12 items-center justify-center rounded-control border border-white/60 px-6 text-sm font-bold text-white transition hover:bg-white/10">
                 {t.secondary}
               </Link>}
             </div>
-            <Link href={marketplaceHref} className="mt-5 inline-flex items-center gap-2 text-sm font-black text-brand hover:underline">
+            <Link href={marketplaceHref} className="mt-5 inline-flex items-center gap-2 text-sm font-black text-white hover:underline">
               ← {t.marketplace}
             </Link>
           </div>
 
-          <div className="mt-10 rounded-panel bg-brand-deep p-6 text-white shadow-lift lg:mt-0">
+          <div className="mt-10 rounded-panel bg-white/10 p-6 text-white shadow-lift lg:mt-0">
             <p className="text-sm font-black uppercase tracking-[0.14em] text-white/55">{t.flowTitle}</p>
             <div className="mt-5 grid gap-3">
               {t.flow.map((item, index) => (
@@ -104,7 +103,7 @@ export async function BusinessHome({ locale }: { locale: PublicLocale }) {
 
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
         <div className="max-w-3xl">
-          <h2 className="text-3xl font-black tracking-[-0.035em] sm:text-4xl">{t.benefitsTitle}</h2>
+          <h2 className="text-3xl font-normal tracking-[-0.025em] sm:text-4xl">{t.benefitsTitle}</h2>
           <p className="mt-4 text-base leading-7 text-muted">{t.benefitsLead}</p>
         </div>
         <div className="mt-9 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
