@@ -133,10 +133,6 @@ function postgresSql(client: Client) {
           values ($1::uuid, 'vvs')
         `, [id]);
         await client!.query(`
-          insert into company_directory_business_locations (profile_id, latitude, longitude, is_public)
-          values ($1::uuid, $2, $3, true)
-        `, [id, latitude, longitude]);
-        await client!.query(`
           insert into company_directory_official_facts (profile_id, source_payload_hash, advertising_blocked)
           values ($1::uuid, 'facts-hash', false)
         `, [id]);
@@ -169,6 +165,11 @@ function postgresSql(client: Client) {
             city: "Stockholm",
           },
         }])]);
+        // A public nearby point must be geocoded after its SCB workplace was observed.
+        await client!.query(`
+          insert into company_directory_business_locations (profile_id, latitude, longitude, is_public)
+          values ($1::uuid, $2, $3, true)
+        `, [id, latitude, longitude]);
         await client!.query(`
           update company_directory_profiles
           set publication_status = 'published',

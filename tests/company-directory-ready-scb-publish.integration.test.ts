@@ -68,7 +68,7 @@ function postgresSql(client: Client) {
       docker([
         "run", "--rm", "-d", "--name", container,
         "-e", "POSTGRES_PASSWORD=postgres", "-e", "POSTGRES_USER=postgres",
-        "-e", "POSTGRES_DB=qa946", "-p", "127.0.0.1::5432", "postgres:16-alpine",
+        "-e", "POSTGRES_DB=qa946", "-p", "127.0.0.1::5432", "postgis/postgis:16-3.5-alpine",
       ]);
       const portLine = docker(["port", container, "5432/tcp"]).split(/\r?\n/u)[0] ?? "";
       const port = portLine.match(/:(\d+)$/u)?.[1];

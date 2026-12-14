@@ -107,7 +107,7 @@ const transport = {
         "-e", "POSTGRES_PASSWORD=postgres",
         "-e", "POSTGRES_USER=postgres",
         "-e", "POSTGRES_DB=proffera_qa",
-        "-p", "127.0.0.1::5432", "postgres:16-alpine",
+        "-p", "127.0.0.1::5432", "postgis/postgis:16-3.5-alpine",
       ]);
       const port = docker(["port", containerName, "5432/tcp"])
         .split(/\r?\n/u)[0]?.match(/:(\d+)$/u)?.[1];

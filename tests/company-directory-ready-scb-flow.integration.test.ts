@@ -94,7 +94,7 @@ function docker(args: string[]) {
         "-e", "POSTGRES_PASSWORD=postgres",
         "-e", "POSTGRES_USER=postgres",
         "-e", "POSTGRES_DB=proffera_qa946",
-        "-p", "127.0.0.1::5432", "postgres:16-alpine",
+        "-p", "127.0.0.1::5432", "postgis/postgis:16-3.5-alpine",
       ]);
       const port = docker(["port", containerName, "5432/tcp"]).match(/:(\d+)\s*$/u)?.[1];
       if (!port) throw new Error("Could not resolve isolated PostgreSQL test port");
