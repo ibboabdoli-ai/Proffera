@@ -240,10 +240,11 @@ describe("dedicated Company Directory revalidation scheduling", () => {
         { headers: { authorization: "Bearer test-secret" } },
       ));
 
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(207);
       expect(mocks.revalidate).toHaveBeenCalledTimes(1);
       await expect(response.json()).resolves.toMatchObject({
-        ok: true,
+        ok: false,
+        errors: 1,
         policyEvaluation: {
           policyVersion: COMPANY_DIRECTORY_CATEGORY_CONFIDENCE_POLICY_VERSION,
           skipped: true,
@@ -329,11 +330,12 @@ describe("dedicated Company Directory revalidation scheduling", () => {
 
     expect(directoryAutomationTriggers).toHaveProperty("workflow_dispatch");
     expect(directoryAutomationTriggers).not.toHaveProperty("push");
-    expect(directoryAutomationTriggers).not.toHaveProperty("schedule");
-    expect(workflowCronExpressions(directoryAutomationWorkflow)).toEqual([]);
+    expect(directoryAutomationTriggers).toHaveProperty("schedule");
+    expect(workflowCronExpressions(directoryAutomationWorkflow)).toEqual(["8 */6 * * *", "31 3 * * *"]);
+    expect(directoryAutomationWorkflow).toContain("github.event_name == 'workflow_dispatch' || vars.PROFFERA_DIRECTORY_DISCOVERY_SCHEDULE_ENABLED == 'true'");
     expect(directoryAutomationWorkflow).toContain("Discover official company candidates");
     expect(directoryAutomationWorkflow).toContain("company-directory-discovery-ingest");
-    expect(directoryAutomationWorkflow).toContain('reason="manual-or-discovery-code-change"');
+    expect(directoryAutomationWorkflow).toContain('reason="manual"');
 
     expect(workflow.match(/\/api\/cron\/company-directory-revalidation/g) ?? []).toHaveLength(1);
     expect(workflow).toContain("--connect-timeout 10");

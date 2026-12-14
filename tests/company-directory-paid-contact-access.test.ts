@@ -137,7 +137,9 @@ describe("super-admin Directory contact visibility", () => {
       "Admin · Telefon: 0701234567",
       "Admin · E-post: kontakt@example.se",
       "Admin · Webbplats: https://example.se",
-      "Admin · Adress: Profilegatan 1, 111 11 Stockholm",
+      "Admin · Registrerad adress: Profilegatan 1 111 11 Stockholm",
+      "Admin · Postadress hos SCB: SCB-gatan 2 111 22 Stockholm",
+      "Admin · Besöksadress hos SCB: –",
       "Admin · SCB-kontakt senast synkad: 2026-08-19T21:00:00.000Z",
     ]));
   });

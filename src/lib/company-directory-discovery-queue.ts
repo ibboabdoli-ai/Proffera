@@ -25,7 +25,9 @@ type EnqueueInput = {
     primarySniCode: string;
   }>;
   discoveredCount?: number;
-  acceptedCount?: number;
+  acceptedCount: number;
+  received: number;
+  offset: number;
   final?: boolean;
 };
 
@@ -138,34 +140,46 @@ export async function enqueueCompanyDirectoryCandidates(input: EnqueueInput) {
     primarySniCode,
   }));
   const discoveredCount = Math.max(0, Math.floor(Number(input.discoveredCount) || 0));
-  const acceptedCount = Math.max(
-    candidates.length,
-    Math.floor(Number(input.acceptedCount) || 0),
-  );
+  const acceptedCount = input.acceptedCount;
+  const end = input.offset + input.received;
+  if (!Number.isSafeInteger(input.offset) || input.offset < 0
+    || !Number.isSafeInteger(input.received) || input.received <= 0 || input.received > MAX_INGEST_PER_REQUEST
+    || !Number.isSafeInteger(acceptedCount) || acceptedCount > discoveredCount
+    || candidates.length > input.received || end > acceptedCount || input.final !== (end === acceptedCount)) {
+    throw new Error("Invalid discovery batch progress");
+  }
   const itemsJson = JSON.stringify(candidates.map((candidate) => ({
     organization_number: candidate.organizationNumber,
     primary_sni_code: candidate.primarySniCode,
   })));
 
-  await sql.transaction((tx) => [
-    tx`
+  // The receipt and queue change commit together. Replaying a prefix is safe.
+  // A filtered batch may enqueue zero rows but still advances by the raw input size.
+  const [receipt] = await sql`
+    with receipt as (
       insert into company_directory_source_snapshots (
         provider, source_url, fingerprint, status, discovered_count, accepted_count,
         first_seen_at, last_seen_at, completed_at
-      ) values (
-        ${provider}, ${sourceUrl}, ${fingerprint}, ${input.final ? "completed" : "processing"},
-        ${discoveredCount}, ${acceptedCount}, now(), now(),
-        case when ${Boolean(input.final)} then now() else null end
+      )
+      select ${provider}, ${sourceUrl}, ${fingerprint}, ${input.final ? "completed" : "processing"},
+        ${discoveredCount}, ${end}, now(), now(), case when ${input.final} then now() else null end
+      where ${input.offset}::int = 0 or exists (
+        select 1 from company_directory_source_snapshots prior
+        where prior.provider = ${provider} and prior.fingerprint = ${fingerprint}
+          and prior.accepted_count >= ${input.offset}
       )
       on conflict (provider, fingerprint) do update set
-        source_url = case when excluded.source_url <> '' then excluded.source_url else company_directory_source_snapshots.source_url end,
         status = case when excluded.status = 'completed' then 'completed' else company_directory_source_snapshots.status end,
-        discovered_count = greatest(company_directory_source_snapshots.discovered_count, excluded.discovered_count),
         accepted_count = greatest(company_directory_source_snapshots.accepted_count, excluded.accepted_count),
         last_seen_at = now(),
-        completed_at = case when excluded.status = 'completed' then now() else company_directory_source_snapshots.completed_at end
-    `,
-    tx`
+        completed_at = coalesce(company_directory_source_snapshots.completed_at, excluded.completed_at)
+      where company_directory_source_snapshots.discovered_count = excluded.discovered_count
+        and company_directory_source_snapshots.source_url = excluded.source_url
+        and company_directory_source_snapshots.accepted_count between ${input.offset} and ${acceptedCount}
+        and (company_directory_source_snapshots.status <> 'completed'
+          or company_directory_source_snapshots.accepted_count = ${acceptedCount})
+      returning id
+    ), queued as (
       insert into company_directory_discovery_queue (
         country_code, organization_number, primary_sni_code, provider, source_fingerprint, source_url,
         state, attempt_count, next_attempt_at, first_seen_at, last_seen_at
@@ -175,70 +189,37 @@ export async function enqueueCompanyDirectoryCandidates(input: EnqueueInput) {
         'pending_verify', 0, now(), now(), now()
       from jsonb_to_recordset(${itemsJson}::jsonb)
         as item(organization_number text, primary_sni_code text)
+      cross join receipt
+      where true
       on conflict (country_code, organization_number) do update set
-        primary_sni_code = case
-          when excluded.primary_sni_code <> '' then excluded.primary_sni_code
-          else company_directory_discovery_queue.primary_sni_code
-        end,
+        primary_sni_code = excluded.primary_sni_code,
         provider = excluded.provider,
-        source_url = case when excluded.source_url <> '' then excluded.source_url else company_directory_discovery_queue.source_url end,
-        last_seen_at = now(),
-        state = case
-          when (
-            company_directory_discovery_queue.source_fingerprint <> excluded.source_fingerprint
-            or (
-              excluded.primary_sni_code <> ''
-              and company_directory_discovery_queue.primary_sni_code <> excluded.primary_sni_code
-            )
-          )
-            and company_directory_discovery_queue.state not in ('claimed', 'processing')
-            then 'pending_verify'
-          else company_directory_discovery_queue.state
-        end,
-        attempt_count = case
-          when (
-            company_directory_discovery_queue.source_fingerprint <> excluded.source_fingerprint
-            or (
-              excluded.primary_sni_code <> ''
-              and company_directory_discovery_queue.primary_sni_code <> excluded.primary_sni_code
-            )
-          )
-            and company_directory_discovery_queue.state not in ('claimed', 'processing')
-            then 0
-          else company_directory_discovery_queue.attempt_count
-        end,
-        next_attempt_at = case
-          when (
-            company_directory_discovery_queue.source_fingerprint <> excluded.source_fingerprint
-            or (
-              excluded.primary_sni_code <> ''
-              and company_directory_discovery_queue.primary_sni_code <> excluded.primary_sni_code
-            )
-          )
-            and company_directory_discovery_queue.state not in ('claimed', 'processing')
-            then now()
-          else company_directory_discovery_queue.next_attempt_at
-        end,
+        source_url = excluded.source_url,
         source_fingerprint = excluded.source_fingerprint,
-        last_error = case
-          when (
-            company_directory_discovery_queue.source_fingerprint <> excluded.source_fingerprint
-            or (
-              excluded.primary_sni_code <> ''
-              and company_directory_discovery_queue.primary_sni_code <> excluded.primary_sni_code
-            )
-          )
-            and company_directory_discovery_queue.state not in ('claimed', 'processing')
-            then ''
-          else company_directory_discovery_queue.last_error
-        end
-    `,
-  ]);
+        last_seen_at = now(),
+        state = case when company_directory_discovery_queue.state not in ('claimed', 'processing')
+          then 'pending_verify' else company_directory_discovery_queue.state end,
+        attempt_count = case when company_directory_discovery_queue.state not in ('claimed', 'processing')
+          then 0 else company_directory_discovery_queue.attempt_count end,
+        next_attempt_at = case when company_directory_discovery_queue.state not in ('claimed', 'processing')
+          then now() else company_directory_discovery_queue.next_attempt_at end,
+        last_error = case when company_directory_discovery_queue.state not in ('claimed', 'processing')
+          then '' else company_directory_discovery_queue.last_error end
+      -- A snapshot identifies a whole archive partition. Only a change to this
+      -- company's verification input can reset retries or invalidate its lease.
+      where excluded.primary_sni_code <> ''
+        and company_directory_discovery_queue.primary_sni_code <> excluded.primary_sni_code
+      returning id
+    )
+    select (select count(*)::int from queued) as changed from receipt
+  `;
+  if (!receipt) throw new Error("Missing or inconsistent prior discovery batch");
 
   return {
     provider,
     fingerprint,
     accepted: candidates.length,
+    changed: Number(receipt.changed),
     acceptedTotal: acceptedCount,
     final: Boolean(input.final),
   };
@@ -351,9 +332,16 @@ async function claimQueueBatch(limit: number, options: QueueClaimOptions = {}) {
             )
           )
         )
-      order by queue.first_seen_at asc, queue.organization_number asc
+      order by
+        case when not ${requireUnprofiled} and queue.profile_id is not null then 0 else 1 end,
+        queue.first_seen_at asc, queue.organization_number asc
       for update skip locked
-      limit ${limit}
+      -- Reserve one of the five slots only while due existing profiles are waiting.
+      limit case when ${requireUnprofiled && !organizationNumber && limit > 1} and exists (
+        select 1 from company_directory_discovery_queue backlog
+        where backlog.state = 'pending_verify' and backlog.next_attempt_at <= now()
+          and backlog.profile_id is not null
+      ) then ${limit - 1}::int else ${limit}::int end
     )
     update company_directory_discovery_queue queue
     set state = 'processing',
@@ -664,6 +652,7 @@ export async function processCompanyDirectoryDiscoveryQueue(limit?: number) {
       if (
         autoPublication
         && !autoPublication.ok
+        && !autoPublication.waitingForScb
         && autoPublication.code !== "unsafe"
         && autoPublication.code !== "low_confidence"
       ) {

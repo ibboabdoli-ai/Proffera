@@ -125,7 +125,11 @@ export async function GET(request: Request) {
       invalidatePublicDirectoryCachesBestEffort("full_revalidation_batch_success");
       invalidateMarketplaceCacheBestEffort("full_revalidation_batch_success");
     }
-    return NextResponse.json({ ok: true, ...result, policyEvaluation });
+    const errors = result.errors + policyEvaluation.errors + Number(result.reason === "scb_access_not_configured");
+    return NextResponse.json(
+      { ...result, ok: errors === 0, errors, policyEvaluation },
+      { status: errors ? 207 : 200 },
+    );
   } catch (error) {
     console.error("Company directory dedicated revalidation failed", error);
     invalidatePublicDirectoryCachesBestEffort("full_revalidation_batch_failure");

@@ -343,6 +343,52 @@ describe("Operations scheduler route", () => {
     }
   });
 
+  it.each([5, 3, 0])("reports partial work across the queue and map when %i new verifications fail", async (n) => {
+    process.env.COMPANY_DIRECTORY_DISCOVERY_MODE = "automatic";
+    process.env.COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED = "true";
+    process.env.COMPANY_DIRECTORY_GEOCODING_ENABLED = "false";
+    process.env.COMPANY_DIRECTORY_READY_SCB_ENRICHMENT_ENABLED = "false";
+    const empty = { claimed: 0, processed: 0, published: 0, blocked: 0, errors: 0, errorSummary: "" };
+    mocks.autoPublishReadyHighConfidenceCompanyDirectoryBatch.mockResolvedValue({ ...empty, scanned: 0 });
+    mocks.processNewCompanyDirectoryDiscoveryQueueBatch.mockResolvedValue({
+      ...empty, claimed: n, errors: n, errorSummary: n ? "verification failed" : "",
+    });
+    mocks.processCompanyDirectoryDiscoveryQueue.mockResolvedValue({ ...empty, claimed: 5 - n, processed: 5 - n });
+    mocks.revalidatePublishedCompanyDirectoryBatch.mockResolvedValue({
+      ...empty, selected: 0, revalidated: 0, movedToReview: 0,
+    });
+    const sql = vi.fn().mockResolvedValue([]);
+    mocks.getSql.mockReturnValue(sql);
+    const { directorySync } = await loadChildRoutes();
+    const response = await directorySync.GET(authorizedChildRequest("https://www.proffera.se/api/cron/company-directory-sync"));
+    expect(response.status).toBe(207);
+    expect(await response.json()).toMatchObject({
+      ok: false, errors: n + 1, claimed: 5, processed: 5 - n, historyRecorded: true,
+      geocoding: { reason: "not_configured" },
+    });
+    expect(mocks.processNewCompanyDirectoryDiscoveryQueueBatch).toHaveBeenCalledWith(5);
+    if (n === 5) expect(mocks.processCompanyDirectoryDiscoveryQueue).not.toHaveBeenCalled();
+    else expect(mocks.processCompanyDirectoryDiscoveryQueue).toHaveBeenCalledWith(5 - n);
+    expect(sql.mock.calls[0][2]).toBe("failed");
+    expect(sql.mock.calls[0][7]).toBe(n + 1);
+  });
+
+  it("reports partial child failures without retrying completed jobs through the scheduler", async () => {
+    mocks.enrichCompanyDirectoryOfficialFacts.mockResolvedValue({ enriched: 1, errors: 1 });
+    const { GET } = await loadOperationsRoute();
+    const response = await GET(request("qstash-scheduler-secret"));
+    expect(response.status).toBe(207);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      results: [
+        { name: "booking_reminders", ok: true, status: 200 },
+        { name: "company_directory_official_facts", ok: false, status: 207 },
+        { name: "company_directory_sync", ok: true, status: 200 },
+      ],
+    });
+    expect(mocks.processBookingReminders).toHaveBeenCalledTimes(1);
+  });
+
   it("records a child failure with the child route status and still runs the remaining job", async () => {
     mocks.enrichCompanyDirectoryOfficialFacts.mockRejectedValueOnce(new Error("official facts unavailable"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);

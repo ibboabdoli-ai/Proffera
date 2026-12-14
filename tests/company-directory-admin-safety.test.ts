@@ -47,6 +47,9 @@ function profileRow(overrides: Record<string, unknown> = {}) {
     scb_phone: "",
     scb_email: "",
     scb_postal_address: {},
+    scb_workplaces: [{
+      municipality: "Södertälje", visitingAddress: { addressLine: "Testvägen 1", city: "Södertälje", postalCode: "151 00" },
+    }],
     scb_last_synced_at: "2026-08-21T08:00:00.000Z",
     scb_source_payload_hash: "scb-hash",
     scb_conflict_count: 0,
@@ -88,6 +91,30 @@ beforeEach(() => {
 });
 
 describe("Company Directory admin publication safety", () => {
+  it("distinguishes missing data, quarantine and unknown permissions before offering publication", async () => {
+    configureSnapshot(profileRow({
+      scb_last_synced_at: null, scb_workplaces: null, scb_snapshot_fresh: false,
+      failed_verification: true, advertising_blocked: null,
+    }));
+    const result = await getCompanyDirectoryAdminSnapshot({ status: "ready" });
+    expect(result.profiles[0]).toMatchObject({
+      publishSafe: false, publishSafetyReasons: ["failed_verification", "scb_missing", "advertising_unknown"],
+    });
+  });
+
+  it("keeps postal and physical addresses separate and rejects workplaces outside the pilot", async () => {
+    configureSnapshot(profileRow({
+      scb_postal_address: { addressLine: "Box 1", city: "Stockholm", postalCode: "111 11" },
+      scb_workplaces: [{ municipality: "Uppsala", visitingAddress: {
+        addressLine: "Gatan 1", city: "Uppsala", postalCode: "751 00",
+      } }],
+    }));
+    const result = await getCompanyDirectoryAdminSnapshot({ status: "ready" });
+    expect(result.profiles[0]).toMatchObject({ publishSafe: false, publishSafetyReasons: ["outside_pilot_area"] });
+    expect(result.profiles[0].categorySignals).toContain("Admin · Postadress hos SCB: Box 1 111 11 Stockholm");
+    expect(result.profiles[0].categorySignals).toContain("Admin · Besöksadress hos SCB: Gatan 1, 751 00, Uppsala, Uppsala");
+  });
+
   it("keeps stale SCB, SCB conflicts, and safe Review recovery visibly non-publishable", async () => {
     const staleSql = configureSnapshot(profileRow({ scb_snapshot_fresh: false }));
     const stale = await getCompanyDirectoryAdminSnapshot({ status: "ready" });

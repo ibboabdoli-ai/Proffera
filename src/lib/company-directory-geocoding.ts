@@ -30,6 +30,14 @@ export const DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES = [
   `${REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX}no_reference`,
   `${REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX}too_many_candidates`,
 ];
+// These results can change when the address register is corrected. Ambiguous
+// matches require review or a changed workplace and are never retried on age.
+const PERIODIC_RETRY_SOURCES = [REGISTER_UNIT_V2_NO_MATCH_SOURCE_PREFIX, REGISTER_UNIT_NO_MATCH_SOURCE_PREFIX]
+  .flatMap((prefix) => [
+    "no_reference", "missing_point", "postal_mismatch", "street_mismatch",
+    "reference_postal_mismatch", "no_exact_detail_match",
+  ].map((reason) => prefix + reason));
+const MAX_PERIODIC_RETRIES_PER_RUN = 2;
 const MAX_DETAIL_FALLBACK_CANDIDATES = 5;
 const GEOCODING_ACTION_BUDGET_MS = 240_000;
 const GEOCODING_FINAL_COUNTS_RESERVE_MS = 10_000;
@@ -1011,15 +1019,17 @@ async function providerCounts(deadline?: number) {
           when jsonb_array_length(scb.workplaces) <> 1 then false
           when jsonb_typeof(scb.workplaces -> 0) is distinct from 'object' then false
           when jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress') is distinct from 'object' then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number', 'boolean') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number') then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'addressLine'), '') is null then false
+          when btrim(scb.workplaces #>> '{0,visitingAddress,postalCode}') !~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$' then false
+          when btrim(scb.workplaces #>> '{0,visitingAddress,addressLine}') ~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)' then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'postalCode'), '') is null then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'city'), '') is null then false
           when nullif(btrim(scb.workplaces -> 0 ->> 'municipality'), '') is null then false
-          when scb.conflicts is null then true
+          when scb.conflicts is null then false
           when jsonb_typeof(scb.conflicts) is distinct from 'array' then false
           else jsonb_array_length(scb.conflicts) = 0
         end as has_safe_workplace
@@ -1257,7 +1267,7 @@ export async function geocodeDirectoryProviderPointsFromScheduler(
   }
   await sql`
     update company_directory_sync_runs
-    set status = 'completed', completed_at = now(), scanned_count = ${result.attempted},
+    set status = ${result.errors > 0 ? "failed" : "completed"}, completed_at = now(), scanned_count = ${result.attempted},
         upserted_count = ${result.geocoded}, blocked_count = ${result.noMatch},
         error_count = ${result.errors}
     where id = ${run.id}::uuid and status = 'running'
@@ -1299,6 +1309,20 @@ async function geocodeDirectoryProviderPoints(
         location.geocode_source,
         location.geocoded_at,
         location.updated_at as location_updated_at,
+        coalesce((
+          ${scheduled}::boolean
+          and (location.latitude is null or location.longitude is null)
+          and location.geocode_source = any(${PERIODIC_RETRY_SOURCES}::text[])
+          and location.geocoded_at < now() - interval '14 days'
+          and scb.source_payload_hash <> ''
+          and scb.conflicts = '[]'::jsonb
+          and scb.last_synced_at >= now() - interval '7 days'
+          and scb.last_synced_at > location.geocoded_at
+          and scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
+          and scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = profile.updated_at::text
+          and nullif(scb.provenance #>> '{workplaceChangedAt}', '')::timestamptz <= location.geocoded_at
+        ), false) as periodic_retry,
+
         scb.last_synced_at as scb_last_synced_at,
         scb.last_synced_at::text as scb_last_synced_token,
         scb.provenance #>> '{workplaceChangedAt}' as scb_workplace_changed_at,
@@ -1318,15 +1342,17 @@ async function geocodeDirectoryProviderPoints(
           when jsonb_array_length(scb.workplaces) <> 1 then false
           when jsonb_typeof(scb.workplaces -> 0) is distinct from 'object' then false
           when jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress') is distinct from 'object' then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string', 'number', 'boolean') then false
-          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number', 'boolean') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string') then false
+          when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number') then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'addressLine'), '') is null then false
+          when btrim(scb.workplaces #>> '{0,visitingAddress,postalCode}') !~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$' then false
+          when btrim(scb.workplaces #>> '{0,visitingAddress,addressLine}') ~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)' then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'postalCode'), '') is null then false
           when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'city'), '') is null then false
           when nullif(btrim(scb.workplaces -> 0 ->> 'municipality'), '') is null then false
-          when scb.conflicts is null then true
+          when scb.conflicts is null then false
           when jsonb_typeof(scb.conflicts) is distinct from 'array' then false
           else jsonb_array_length(scb.conflicts) = 0
         end as has_safe_workplace
@@ -1368,6 +1394,7 @@ async function geocodeDirectoryProviderPoints(
       geocode_source,
       geocoded_at,
       location_updated_at,
+      periodic_retry,
       scb_last_synced_at,
       scb_last_synced_token,
       scb_workplace_changed_at,
@@ -1379,7 +1406,8 @@ async function geocodeDirectoryProviderPoints(
       and scb_last_synced_at is not null
       and not has_current_coordinates
       and (
-        coalesce(geocode_source, '') not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
+        periodic_retry
+        or coalesce(geocode_source, '') not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
         or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
         or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
       )
@@ -1389,6 +1417,8 @@ async function geocodeDirectoryProviderPoints(
         or location_updated_at < now() - interval '1 day'
       )
     order by
+      periodic_retry asc,
+      case when periodic_retry then geocoded_at end asc,
       case when geocode_source = ${TRANSIENT_ERROR_SOURCE} then 1 else 0 end,
       case when geocode_source = ${TRANSIENT_ERROR_SOURCE} then location_updated_at end asc nulls first,
       category_slug,
@@ -1398,8 +1428,16 @@ async function geocodeDirectoryProviderPoints(
   `;
 
   // Keep the in-process predicate as defense-in-depth for injected test doubles and future query drift.
+  let periodicRetries = 0;
   const candidates = (rows as Record<string, unknown>[])
-    .filter(rowNeedsGeocodingAttempt)
+    .filter((row) => {
+      if (rowNeedsGeocodingAttempt(row)) return true;
+      if (!scheduled || row.periodic_retry !== true || periodicRetries >= MAX_PERIODIC_RETRIES_PER_RUN
+        || !PERIODIC_RETRY_SOURCES.includes(String(row.geocode_source))
+        || hasCurrentGeocodedPoint(row) || !selectedAddressFromRow(row)) return false;
+      periodicRetries += 1;
+      return true;
+    })
     .slice(0, boundedLimit);
 
   let attempted = 0;
@@ -1468,6 +1506,8 @@ async function geocodeDirectoryProviderPoints(
           join company_directory_profiles current_profile on current_profile.id = current_scb.profile_id
           where current_scb.profile_id = ${profile.id}::uuid
             and current_profile.publication_status = 'published'
+            and current_scb.conflicts = '[]'::jsonb
+            and current_scb.organization_number = regexp_replace(current_profile.organization_number, '[^0-9]', '', 'g')
             and current_profile.is_active = true
             and current_profile.privacy_blocked = false
             and current_profile.organization_kind = 'juridical_person'

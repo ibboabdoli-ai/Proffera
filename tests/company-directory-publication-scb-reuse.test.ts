@@ -219,6 +219,14 @@ describe("Directory publication SCB evidence reuse", () => {
     expect(sql).toHaveBeenCalledTimes(2);
   });
 
+  it("blocks publication when advertising permission is unknown", async () => {
+    const sql = mockSql(readyRow({ advertising_blocked: null }));
+    mocks.getSql.mockReturnValue(sql);
+    expect(await publishCompanyDirectoryProfileIfSafe(PROFILE_ID)).toEqual({ ok: false, code: "unsafe" });
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect(mocks.enrichScb).not.toHaveBeenCalled();
+  });
+
   it("still fails closed when stale SCB evidence cannot be refreshed", async () => {
     const sql = mockSql(readyRow({ scb_snapshot_fresh: false }));
     mocks.getSql.mockReturnValue(sql);
@@ -227,6 +235,7 @@ describe("Directory publication SCB evidence reuse", () => {
     await expect(publishCompanyDirectoryProfileIfSafe(PROFILE_ID)).resolves.toEqual({
       ok: false,
       code: "not_ready",
+      waitingForScb: true,
     });
 
     expect(sql).toHaveBeenCalledTimes(1);

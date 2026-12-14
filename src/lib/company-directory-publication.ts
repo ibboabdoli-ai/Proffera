@@ -10,6 +10,7 @@ export type CompanyDirectoryPublicationResult = {
   ok: boolean;
   code: "published" | "invalid" | "not_found" | "not_ready" | "unsafe" | "low_confidence" | "database";
   slug?: string;
+  waitingForScb?: true;
 };
 
 function text(value: unknown) {
@@ -77,6 +78,7 @@ export async function publishCompanyDirectoryProfileIfSafe(
       ) as official_facts_fresh,
       (
         scb.profile_id is not null
+        and scb.organization_number = regexp_replace(p.organization_number, '[^0-9]', '', 'g')
         and scb.source_payload_hash <> ''
         and scb.last_synced_at >= now() - interval '7 days'
         and scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = p.updated_at::text
@@ -118,7 +120,7 @@ export async function publishCompanyDirectoryProfileIfSafe(
     || !Boolean(row.auto_public_eligible)
     || Boolean(row.claimed_workspace_id)
     || Boolean(row.deregistration_date)
-    || Boolean(row.advertising_blocked)
+    || row.advertising_blocked !== false
     || jsonArray(row.ongoing_procedures).length > 0
     || (scbSnapshotFresh && Number.isFinite(scbConflictCount) && scbConflictCount > 0);
   if (unsafe) return { ok: false, code: "unsafe" };
@@ -134,6 +136,11 @@ export async function publishCompanyDirectoryProfileIfSafe(
   } else {
     try {
       const scb = await enrichCompanyDirectoryScbForProfile(profileId);
+      // Disabled transport is a deliberate handoff to the controlled Ready worker.
+      // Keep genuine upstream failures and races on the normal retry path.
+      if (scb.status === "disabled") {
+        return { ok: false, code: "not_ready", waitingForScb: true };
+      }
       if (scb.status !== "saved") {
         return { ok: false, code: "not_ready" };
       }
@@ -156,6 +163,7 @@ export async function publishCompanyDirectoryProfileIfSafe(
       end::int as scb_conflict_count,
         (
           scb.profile_id is not null
+          and scb.organization_number = regexp_replace(p.organization_number, '[^0-9]', '', 'g')
           and scb.source_payload_hash <> ''
           and scb.last_synced_at >= now() - interval '7 days'
           and scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = p.updated_at::text
@@ -188,6 +196,8 @@ export async function publishCompanyDirectoryProfileIfSafe(
         published_at = coalesce(p.published_at, now())
     where p.id = ${profileId}::uuid
       and p.publication_status = 'ready'
+      and p.country_code = 'SE'
+      and p.organization_kind = 'juridical_person'
       and p.is_active = true
       and p.privacy_blocked = false
       and p.auto_public_eligible = true
@@ -213,7 +223,7 @@ export async function publishCompanyDirectoryProfileIfSafe(
           and f.last_synced_at >= p.last_synced_at
           and f.source_payload_hash = ${factsSourcePayloadHash}
           and f.deregistration_date is null
-          and coalesce(f.advertising_blocked, false) = false
+          and f.advertising_blocked is false
           and (
             case
               when jsonb_typeof(f.ongoing_procedures) = 'array'
@@ -225,6 +235,7 @@ export async function publishCompanyDirectoryProfileIfSafe(
             select 1
             from company_directory_scb_enrichment scb
             where scb.profile_id = p.id
+              and scb.organization_number = regexp_replace(p.organization_number, '[^0-9]', '', 'g')
               and jsonb_typeof(scb.conflicts) = 'array'
               and jsonb_array_length(scb.conflicts) = 0
               and scb.source_payload_hash = ${scbSourcePayloadHash}
