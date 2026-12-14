@@ -574,7 +574,7 @@ if (RUN_POSTGRES_INTEGRATION) {
       return quoteRequestId;
     }
 
-    it("reclaims a paused pre-claim reservation after lease expiry without retrying a claimed attempt", async () => {
+    async function prepareSingleRecipientWorker() {
       expect(await pilotControl("pause")).toBe("paused");
       const { referenceId: reference } = await storeSyntheticQuote();
       expect(await pilotControl("allow", {
@@ -586,7 +586,11 @@ if (RUN_POSTGRES_INTEGRATION) {
         baseUrl, targetReferenceIds: [reference], batchSize: 1, deadlineMs: 20_000,
       });
       const summary = async () => (await getMarketplaceInvitationSummaries([id])).get(id);
+      return { id, runWorker, summary };
+    }
 
+    it("holds the fresh lease if outreach pauses between reservation and provider claim", async () => {
+      const { id, runWorker, summary } = await prepareSingleRecipientWorker();
       // Pause after the real INSERT has committed, before the provider claim.
       mocks.getSql.mockReturnValue(createPgSql(client, async () => {
         expect(await pilotControl("pause")).toBe("paused");
@@ -594,23 +598,45 @@ if (RUN_POSTGRES_INTEGRATION) {
       expect(await runWorker()).toMatchObject({ sent: 0, skipped: { delivery_outreach_paused: 1 } });
       mocks.getSql.mockReturnValue(createPgSql(client));
       expect(await pilotControl("resume")).toBe("resumed");
+      expect((await client.query(`
+        select status, provider_claimed_at from marketplace_quote_invitations where quote_request_id = $1
+      `, [id])).rows).toEqual([{ status: "sending", provider_claimed_at: null }]);
       expect(await summary()).toMatchObject({ wave1Count: 1, totalCount: 1 });
       expect(await runWorker()).toMatchObject({ sent: 0, attempted: 0 });
       expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
+    });
 
+    it.each(["sending", "pending"])("reclaims only an expired unclaimed lease (%s)", async (status) => {
+      const { id, runWorker, summary } = await prepareSingleRecipientWorker();
+      // Migration 0052 refreshes updated_at on every UPDATE. Seed the elapsed
+      // state at INSERT so the real lease and provider guards stay active.
       const expired = await client.query(`
-        update marketplace_quote_invitations set updated_at = now() - interval '6 minutes'
-         where quote_request_id = $1 and status = 'sending' and provider_claimed_at is null
-         returning id, dispatch_token
-      `, [id]);
+        insert into marketplace_quote_invitations (
+          quote_request_id, profile_id, recipient_email, token_hash, opt_out_token_hash,
+          dispatch_token, status, wave, contact_basis, expires_at, created_by_admin_user_id,
+          provider_claimed_at, created_at, updated_at
+        ) values (
+          $1, $2, $3, $4, $4, gen_random_uuid(), $5, 1, 'manual_business_contact',
+          now() + interval '1 day', 'system:test',
+          case when $5 = 'pending' then now() - interval '6 minutes' end,
+          now() - interval '6 minutes', now() - interval '6 minutes'
+        ) returning id, dispatch_token
+      `, [id, profileId, providerEmail, hashMarketplaceGuestToken("synthetic-expired-lease"), status]);
       expect(expired.rowCount).toBe(1);
       const ready = await summary();
+      if (status === "pending") {
+        expect(ready).toMatchObject({ wave1Count: 1, totalCount: 1 });
+        expect(ready?.byProfile.get(profileId)).toMatchObject({ status, blocking: true });
+        expect(await runWorker()).toMatchObject({ sent: 0, attempted: 0 });
+        expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
+        return;
+      }
       expect(ready).toMatchObject({ wave1Count: 0, totalCount: 0 });
       expect(ready?.byProfile.has(profileId)).toBe(false);
 
       mocks.sendMarketplaceGuestInvitationEmail.mockImplementationOnce(async () => {
         const claimed = await client.query(`
-          update marketplace_quote_invitations set updated_at = now() - interval '6 minutes'
+          select id from marketplace_quote_invitations
            where id = $1 and status = 'pending' and provider_claimed_at is not null
              and dispatch_token <> $2
         `, [expired.rows[0].id, expired.rows[0].dispatch_token]);
