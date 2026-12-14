@@ -984,7 +984,7 @@ export async function revalidateAllCompanyDirectoryBatch(
 
   let transport;
   try {
-    transport = createScbCompanyRegistryTransportFromEnv();
+    transport = createScbCompanyRegistryTransportFromEnv({ deadlineAt: options.deadlineAt });
   } catch (error) {
     return {
       skipped: true,

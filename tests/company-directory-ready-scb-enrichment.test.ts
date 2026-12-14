@@ -171,6 +171,15 @@ describe("controlled Ready SCB enrichment", () => {
     expect(mocks.enrichScb).toHaveBeenCalledTimes(2);
   });
 
+  it("shares the cron deadline with both SCB lookups across a batch", async () => {
+    enablePilot();
+    mocks.getSql.mockReturnValue(vi.fn(async () => candidates(2)));
+    const deadlineAt = Date.now() + 30_000;
+    await enrichReadyCompanyDirectoryScbBatch({ deadlineAt });
+    expect(mocks.createTransport).toHaveBeenCalledWith({ deadlineAt });
+    expect(mocks.enrichScb).toHaveBeenCalledTimes(2);
+  });
+
   it("honors the cron deadline and never starts a request without headroom", async () => {
     enablePilot();
     mocks.getSql.mockReturnValue(vi.fn(async () => candidates(5)));

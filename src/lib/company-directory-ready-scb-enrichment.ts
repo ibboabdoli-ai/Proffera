@@ -78,7 +78,7 @@ export async function enrichReadyCompanyDirectoryScbBatch(
   // The production SCB credential is already used by the separate full
   // revalidation worker. Passing a transport explicitly allows this *scoped*
   // pilot to work without changing the global SCB enable flag.
-  const transport = createScbCompanyRegistryTransportFromEnv();
+  const transport = createScbCompanyRegistryTransportFromEnv({ deadlineAt: options.deadlineAt });
   if (!transport) throw new Error("Ready SCB transport unavailable");
 
   const limit = batchLimit(options.limit ?? process.env.COMPANY_DIRECTORY_READY_SCB_BATCH_SIZE);

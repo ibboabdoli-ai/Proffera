@@ -1,11 +1,13 @@
 import "server-only";
 
 import { request as httpsRequest } from "node:https";
+import { setTimeout as abortableDelay } from "node:timers/promises";
 
 import type { ScbCompanyRegistryTransport } from "./company-directory-scb-provider";
 
 const DEFAULT_BASE_URL = "https://privateapi.scb.se/nv0101/v1/sokpavar/";
 const DEFAULT_TIMEOUT_MS = 15_000;
+const SCB_SAVE_BUFFER_MS = 2_000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const REQUEST_SPACING_MS = 1_050;
 const MAX_TRANSIENT_ATTEMPTS = 2;
@@ -50,6 +52,7 @@ type ScbRegistryCredentialConfig = {
   pfx: Buffer;
   passphrase: string;
   timeoutMs: number;
+  signal?: AbortSignal;
 };
 
 type ScbRegistryTransportConfig = ScbRegistryCredentialConfig & {
@@ -138,22 +141,30 @@ function transportConfigFromEnv(): ScbRegistryTransportConfig | null {
   };
 }
 
-async function reserveRequestSlot() {
-  const previous = requestQueue;
-  let release!: () => void;
-  requestQueue = new Promise<void>((resolve) => {
-    release = resolve;
+function reserveRequestSlot(signal?: AbortSignal) {
+  const turn = requestQueue.then(async () => {
+    signal?.throwIfAborted();
+    const wait = nextRequestAt - Date.now();
+    if (wait > 0) await delay(wait, signal);
+    signal?.throwIfAborted();
+    nextRequestAt = Date.now() + REQUEST_SPACING_MS;
   });
-  await previous;
+  // Cancellation skips this slot without letting another caller jump the queue.
+  requestQueue = turn.catch(() => undefined);
+  if (!signal) return turn;
 
-  const delay = Math.max(0, nextRequestAt - Date.now());
-  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-  nextRequestAt = Date.now() + REQUEST_SPACING_MS;
-  release();
+  // Return immediately on expiry even when earlier callers are still queued.
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    turn.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal?: AbortSignal) {
+  if (signal) return abortableDelay(ms, undefined, { signal });
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 export function isRetryableScbTransportError(error: unknown) {
@@ -219,7 +230,8 @@ async function requestTextOnce(
   path: string,
   options: { method?: "GET" | "POST"; body?: JsonRecord; accept?: string } = {},
 ) {
-  await reserveRequestSlot();
+  await reserveRequestSlot(config.signal);
+  config.signal?.throwIfAborted();
 
   const method = options.method ?? "GET";
   const body = options.body ? JSON.stringify(options.body) : null;
@@ -232,6 +244,7 @@ async function requestTextOnce(
       passphrase: config.passphrase,
       rejectUnauthorized: true,
       timeout: config.timeoutMs,
+      signal: config.signal,
       headers: {
         Accept: options.accept ?? "application/json",
         ...(body ? {
@@ -261,9 +274,10 @@ async function requestText(
     try {
       return await requestTextOnce(config, path, options);
     } catch (error) {
+      config.signal?.throwIfAborted();
       lastError = error;
       if (attempt >= MAX_TRANSIENT_ATTEMPTS || !isRetryableScbTransportError(error)) throw error;
-      await delay(RETRY_BACKOFF_MS * attempt);
+      await delay(RETRY_BACKOFF_MS * attempt, config.signal);
     }
   }
   throw lastError instanceof Error ? lastError : new Error("SCB company registry request failed");
@@ -283,9 +297,19 @@ async function requestJson(
   }
 }
 
-export function createScbCompanyRegistryTransportFromEnv(): ScbCompanyRegistryTransport | null {
+export function createScbCompanyRegistryTransportFromEnv(
+  options: { deadlineAt?: number } = {},
+): ScbCompanyRegistryTransport | null {
   const config = transportConfigFromEnv();
   if (!config) return null;
+  // A single absolute cutoff covers both lookups, rate limiting and retries.
+  // Leave time for the worker to store its result before the scheduler deadline.
+  if (options.deadlineAt !== undefined && Number.isFinite(options.deadlineAt)) {
+    const ms = Math.floor(options.deadlineAt - Date.now() - SCB_SAVE_BUFFER_MS);
+    config.signal = ms <= 0
+      ? AbortSignal.abort(new Error("SCB request deadline reached"))
+      : AbortSignal.timeout(Math.min(ms, 2_147_483_647));
+  }
 
   return {
     fetchCompany: async (organizationNumber) => requestJson(config, "api/je/hamtaforetag", {

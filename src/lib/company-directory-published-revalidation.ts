@@ -388,7 +388,7 @@ export async function revalidatePublishedCompanyDirectoryBatch(
   const safeLimit = boundedLimit(limit);
   let transport;
   try {
-    transport = createScbCompanyRegistryTransportFromEnv();
+    transport = createScbCompanyRegistryTransportFromEnv({ deadlineAt: options.deadlineAt });
   } catch (error) {
     return {
       skipped: true,
