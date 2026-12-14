@@ -74,8 +74,8 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
     : t.synced;
   // The public view projects the resolved media, including linked owner uploads.
   const media = business.media?.isActualBusinessMedia && business.media.url ? business.media : null;
-  const mediaIsLogo = media?.kind === "logo" || profile.presentation.media?.role === "logo";
-  const logo = profile.presentation.logo ?? (mediaIsLogo ? media : null);
+  const mediaIsLogo = media?.kind === "logo" || profile.presentation?.media?.role === "logo";
+  const logo = profile.presentation?.logo ?? (mediaIsLogo ? media : null);
   const photo = mediaIsLogo ? null : media;
   const illustrativePhoto = serviceCategoryPhoto(business.categorySlug, extras.services[0]?.slug);
   const profilePath = `${profileBase}/${encodeURIComponent(business.slug)}`;
