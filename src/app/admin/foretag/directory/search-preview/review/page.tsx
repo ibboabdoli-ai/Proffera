@@ -5,6 +5,7 @@ import {
   DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES,
   DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS,
 } from "@/lib/company-directory-geocoding";
+import { DIRECTORY_PILOT_LOCATIONS, DIRECTORY_PILOT_MUNICIPALITY_TOKENS } from "@/lib/company-directory-policy";
 import { getSql } from "@/lib/db/server";
 
 export const dynamic = "force-dynamic";
@@ -12,15 +13,29 @@ export const dynamic = "force-dynamic";
 type ReviewRow = {
   display_name: string | null;
   organization_number: string;
-  geocode_source: string;
-  geocoded_at: string | Date | null;
+  geocode_source: string | null;
+  no_match: boolean;
+  shared_point: boolean;
+  missing_contact: boolean;
+  check_municipality: boolean;
+  outdated_workplace: boolean;
+  invalid_address: boolean;
+  stale_point: boolean;
 };
 
-function geocodeReason(source: string) {
-  return source.split(":").at(-1) || source;
+function reviewReasons(row: ReviewRow) {
+  return [
+    row.no_match && "Ingen säker kartträff",
+    row.shared_point && "Olika adresser på samma kartpunkt",
+    row.check_municipality && "Kontrollera postort och kommun",
+    row.invalid_address && "Ofullständig eller motstridig besöksadress",
+    row.outdated_workplace && "SCB-uppgifter saknas eller har gått ut",
+    row.stale_point && "Kartpunkten är äldre än adressen",
+    row.missing_contact && "Telefon och e-post saknas hos SCB",
+  ].filter((reason): reason is string => Boolean(reason));
 }
 
-/** Shows provider no-match states that cannot continue automatically, without mutating Production data. */
+/** Review evidence without exposing raw contact values or changing publication status. */
 export default async function DirectoryGeocodingReviewPage() {
   await requireSuperAdmin();
   const sql = getSql();
@@ -34,26 +49,37 @@ export default async function DirectoryGeocodingReviewPage() {
             profile.organization_number,
             location.geocode_source,
             location.geocoded_at,
+            location.latitude, location.longitude, location.is_public,
+            (location.latitude is null or location.longitude is null) as missing_point,
+            scb.last_synced_at as scb_last_synced_at,
+            nullif(btrim(scb.phone), '') is null and nullif(btrim(scb.email), '') is null as missing_contact,
+            lower(btrim(scb.workplaces #>> '{0,visitingAddress,city}')) as city,
+            lower(btrim(scb.workplaces #>> '{0,municipality}')) as municipality,
+            regexp_replace(lower(scb.workplaces #>> '{0,visitingAddress,addressLine}'), '[^[:alnum:]]', '', 'g')
+              || '|' || regexp_replace(scb.workplaces #>> '{0,visitingAddress,postalCode}', '[^0-9]', '', 'g')
+              as address_key,
             scb.provenance #>> '{workplaceChangedAt}' as scb_workplace_changed_at,
             case
               when jsonb_typeof(scb.workplaces) is distinct from 'array' then false
               when jsonb_array_length(scb.workplaces) <> 1 then false
               when jsonb_typeof(scb.workplaces -> 0) is distinct from 'object' then false
               when jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress') is distinct from 'object' then false
-              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string', 'number', 'boolean') then false
-              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number', 'boolean') then false
-              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string', 'number', 'boolean') then false
-              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number', 'boolean') then false
+              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'addressLine'), '') not in ('string') then false
+              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'postalCode'), '') not in ('string', 'number') then false
+              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'visitingAddress' -> 'city'), '') not in ('string') then false
+              when coalesce(jsonb_typeof(scb.workplaces -> 0 -> 'municipality'), '') not in ('string', 'number') then false
               when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'addressLine'), '') is null then false
+              when btrim(scb.workplaces #>> '{0,visitingAddress,postalCode}') !~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$' then false
+              when btrim(scb.workplaces #>> '{0,visitingAddress,addressLine}') ~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)' then false
               when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'postalCode'), '') is null then false
               when nullif(btrim(scb.workplaces -> 0 -> 'visitingAddress' ->> 'city'), '') is null then false
               when nullif(btrim(scb.workplaces -> 0 ->> 'municipality'), '') is null then false
-              when scb.conflicts is null then true
+              when scb.conflicts is null then false
               when jsonb_typeof(scb.conflicts) is distinct from 'array' then false
               else jsonb_array_length(scb.conflicts) = 0
             end as has_safe_workplace
           from company_directory_profiles profile
-          join company_directory_business_locations location
+          left join company_directory_business_locations location
             on location.profile_id = profile.id
           left join company_directory_scb_enrichment scb
             on scb.profile_id = profile.id
@@ -68,26 +94,38 @@ export default async function DirectoryGeocodingReviewPage() {
                 and relation.is_active = true
                 and relation.public_visible = true
             )
-            and (location.latitude is null or location.longitude is null)
+        ), shared_points as (
+          select latitude, longitude
+          from review_state
+          where is_public and not missing_point and has_safe_workplace
+          group by latitude, longitude
+          having count(distinct address_key) > 1
+        ), flags as (
+          select r.display_name, r.organization_number, r.id, r.geocode_source, r.missing_contact,
+            r.missing_point and (
+              geocode_source = 'lantmateriet_no_match_v4_2'
+              or geocode_source like 'lantmateriet_no_match_v4_2:%'
+            ) and not (
+              has_safe_workplace and (
+                geocode_source not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
+                or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
+                or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
+              )
+            ) as no_match,
+            r.is_public and shared.latitude is not null as shared_point,
+            city = any(${[...DIRECTORY_PILOT_LOCATIONS]}::text[])
+              and municipality <> all(${[...DIRECTORY_PILOT_MUNICIPALITY_TOKENS]}::text[]) as check_municipality,
+            not has_safe_workplace as invalid_address,
+            scb_last_synced_at is null or scb_last_synced_at < now() - interval '7 days' as outdated_workplace,
+            r.is_public and (geocoded_at is null or geocoded_at < coalesce(
+              nullif(scb_workplace_changed_at, '')::timestamptz, scb_last_synced_at
+            )) as stale_point
+          from review_state r
+          left join shared_points shared using (latitude, longitude)
         )
-        select
-          display_name,
-          organization_number,
-          geocode_source,
-          geocoded_at
-        from review_state
-        where (
-          geocode_source = 'lantmateriet_no_match_v4_2'
-          or geocode_source like 'lantmateriet_no_match_v4_2:%'
-        )
-          and not (
-            has_safe_workplace
-            and (
-              geocode_source not like all(${DIRECTORY_GEOCODING_TERMINAL_FAILURE_PATTERNS}::text[])
-              or geocode_source = any(${DIRECTORY_GEOCODING_RETRYABLE_V2_FAILURES}::text[])
-              or coalesce(geocoded_at < nullif(scb_workplace_changed_at, '')::timestamptz, false)
-            )
-          )
+        select * from flags
+        where no_match or shared_point or missing_contact or check_municipality
+          or invalid_address or outdated_workplace or stale_point
         order by display_name, id
       `
     : [];
@@ -101,9 +139,9 @@ export default async function DirectoryGeocodingReviewPage() {
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#a9dbb9]">
             Företagsdirectory · Diagnostik
           </p>
-          <h1 className="mt-2 text-3xl font-black sm:text-4xl">Adresser som behöver granskas</h1>
+          <h1 className="mt-2 text-3xl font-black sm:text-4xl">Granska adresser och kontaktuppgifter</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-white/75">
-            Visar no-match-resultat som inte kan fortsätta automatiskt för publicerade leverantörer utan verifierade koordinater. Sidan är read-only och ändrar inga företagsdata.
+            Kontrollera uppgifterna mot den officiella källan. Flera företag kan dela entré och en postort kan ligga i flera kommuner. Listan ändrar inga uppgifter.
           </p>
           <Link
             href="/admin/foretag/directory/search-preview"
@@ -122,7 +160,7 @@ export default async function DirectoryGeocodingReviewPage() {
 
           {reviewRows.length === 0 ? (
             <p className="px-5 py-6 text-sm text-[#657068] sm:px-6">
-              Inga no-match-resultat behöver granskas just nu.
+              Inga avvikelser hittades.
             </p>
           ) : (
             <div className="divide-y divide-black/5">
@@ -135,18 +173,22 @@ export default async function DirectoryGeocodingReviewPage() {
                       </h2>
                       <p className="mt-1 text-sm text-[#657068]">Org.nr {row.organization_number}</p>
                     </div>
-                    <span className="w-fit rounded-full bg-[#fff4d9] px-3 py-1 text-xs font-black text-[#76580d]">
-                      {geocodeReason(row.geocode_source)}
-                    </span>
+                    <div className="flex flex-wrap gap-2 sm:max-w-[60%] sm:justify-end">
+                      {reviewReasons(row).map((reason) => (
+                        <span key={reason} className="rounded-full bg-[#fff4d9] px-3 py-1 text-xs font-black text-[#76580d]">
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <details className="mt-4 rounded-xl bg-[#fafaf8] px-4 py-3">
+                  {row.geocode_source && <details className="mt-4 rounded-xl bg-[#fafaf8] px-4 py-3">
                     <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.12em] text-[#607066]">
                       Teknisk källa
                     </summary>
                     <code className="mt-2 block break-all text-xs text-[#465149]">
                       {row.geocode_source}
                     </code>
-                  </details>
+                  </details>}
                 </article>
               ))}
             </div>

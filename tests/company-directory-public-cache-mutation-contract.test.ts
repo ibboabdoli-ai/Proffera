@@ -779,7 +779,8 @@ describe("public Directory safety mutation invalidation", () => {
     const response = await GET(cronRequest());
     const body = await response.json();
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(207);
+    expect(body).toMatchObject({ ok: false, errors: 1 });
     expect(body.policyEvaluation).toMatchObject({
       reason: "worker_error",
       errorSummary: "policy batch failed after demotion",

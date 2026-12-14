@@ -506,7 +506,7 @@ export async function revalidateCompanyDirectoryCategoryPolicyBatch(
           || Boolean(candidate.privacy_blocked)
           || !Boolean(candidate.auto_public_eligible)
           || Boolean(candidate.deregistration_date)
-          || Boolean(candidate.advertising_blocked)
+          || candidate.advertising_blocked !== false
           || jsonArray(candidate.ongoing_procedures).length > 0;
         const shouldReview = unsafe
           || !confidence.officialFactsReady

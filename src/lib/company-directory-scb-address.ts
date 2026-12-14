@@ -63,8 +63,14 @@ function displayPostalCode(value: unknown) {
 function workplaceVisitingAddress(value: unknown, sourceIndex: number): ScbWorkplaceAddress | null {
   const workplace = record(value);
   const visiting = record(workplace?.visitingAddress);
-  const addressLine1 = text(visiting?.addressLine);
-  const postalCode = displayPostalCode(visiting?.postalCode);
+  if (typeof visiting?.addressLine !== "string" || typeof visiting.city !== "string"
+    || !["string", "number"].includes(typeof workplace?.municipality)
+    || !["string", "number"].includes(typeof visiting.postalCode)) return null;
+  const addressLine1 = text(visiting.addressLine);
+  if (/^(?:box|postbox|p\.?\s*o\.?\s*box)(?:\s|[0-9]|$)/iu.test(addressLine1)) return null;
+  const rawPostalCode = text(visiting.postalCode);
+  if (!/^[1-9][0-9]{2}\s?[0-9]{2}$/.test(rawPostalCode)) return null;
+  const postalCode = displayPostalCode(rawPostalCode);
   const city = text(visiting?.city);
   const municipality = text(workplace?.municipality);
   if (!addressLine1 || !postalCode || !city || !municipality) return null;

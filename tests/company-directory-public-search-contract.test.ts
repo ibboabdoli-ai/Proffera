@@ -41,6 +41,8 @@ describe("public company directory search contract", () => {
     expect(searchSource).toContain("company_directory_services");
     expect(searchSource).toContain("company_directory_business_locations");
     expect(searchSource).toContain("location.is_public = true");
+    expect(searchSource.split("location.geocoded_at >= coalesce(")).toHaveLength(3);
+    expect(searchSource.split("scb_location.provenance #>> '{workplaceChangedAt}'")).toHaveLength(3);
     expect(searchSource).toContain("company_directory_profile_locations");
     expect(searchSource).toContain("owner.owner_workspace_id = profile.claimed_workspace_id");
     expect(searchSource).toContain("owner.source_type = 'owner'");

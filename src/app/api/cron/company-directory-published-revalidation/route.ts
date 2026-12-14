@@ -25,7 +25,8 @@ export async function GET(request: Request) {
 
   try {
     const result = await revalidatePublishedCompanyDirectoryBatch(limit);
-    return NextResponse.json({ ok: true, ...result });
+    const partial = result.errors > 0;
+    return NextResponse.json({ ok: !partial, ...result }, { status: partial ? 207 : 200 });
   } catch (error) {
     console.error("Company directory published revalidation failed", error);
     return NextResponse.json(

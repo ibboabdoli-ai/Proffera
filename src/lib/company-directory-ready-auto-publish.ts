@@ -87,6 +87,9 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
     join company_directory_official_facts facts on facts.profile_id = profile.id
     join company_directory_scb_enrichment scb on scb.profile_id = profile.id
     where profile.publication_status = 'ready'
+      and profile.country_code = 'SE'
+      and profile.organization_kind = 'juridical_person'
+      and scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
       and profile.is_active = true
       and profile.privacy_blocked = false
       and profile.auto_public_eligible = true
@@ -94,7 +97,7 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
       and facts.last_synced_at >= profile.last_synced_at
       and facts.source_payload_hash <> ''
       and facts.deregistration_date is null
-      and coalesce(facts.advertising_blocked, false) = false
+      and facts.advertising_blocked is false
       and (
         case
           when jsonb_typeof(facts.ongoing_procedures) = 'array'
@@ -112,6 +115,8 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
       and jsonb_array_length(scb.workplaces) = 1
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+      and btrim(scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+      and btrim(scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
       and nullif(btrim(scb.workplaces->0->>'municipality'), '') is not null
       and (
@@ -167,6 +172,9 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
     join company_directory_official_facts facts on facts.profile_id = profile.id
     join company_directory_scb_enrichment scb on scb.profile_id = profile.id
     where profile.publication_status = 'ready'
+      and profile.country_code = 'SE'
+      and profile.organization_kind = 'juridical_person'
+      and scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
       and profile.is_active = true
       and profile.privacy_blocked = false
       and profile.auto_public_eligible = true
@@ -174,7 +182,7 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
       and facts.last_synced_at >= profile.last_synced_at
       and facts.source_payload_hash <> ''
       and facts.deregistration_date is null
-      and coalesce(facts.advertising_blocked, false) = false
+      and facts.advertising_blocked is false
       and (
         case
           when jsonb_typeof(facts.ongoing_procedures) = 'array'
@@ -192,6 +200,8 @@ export async function autoPublishReadyHighConfidenceCompanyDirectoryBatch(limit?
       and jsonb_array_length(scb.workplaces) = 1
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+      and btrim(scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+      and btrim(scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
       and nullif(btrim(scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
       and nullif(btrim(scb.workplaces->0->>'municipality'), '') is not null
       and (

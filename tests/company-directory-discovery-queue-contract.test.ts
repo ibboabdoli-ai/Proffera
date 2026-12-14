@@ -109,7 +109,7 @@ describe("automatic company directory discovery contract", () => {
     expect(worker).toContain("primary-supported-SNI + supported-form candidates");
   });
 
-  it("keeps Company Directory discovery manual-only during pre-launch while preserving its job behavior", () => {
+  it("keeps Company Directory discovery scheduled only with explicit enablement while preserving its job behavior", () => {
     const discoveryWorkflow = source(".github/workflows/company-directory-automation.yml");
     const operationsWorkflow = source(".github/workflows/booking-reminders.yml");
     const discoveryTriggers = workflowTriggers(discoveryWorkflow);
@@ -117,8 +117,9 @@ describe("automatic company directory discovery contract", () => {
 
     expect(discoveryTriggers).toHaveProperty("workflow_dispatch");
     expect(discoveryTriggers).not.toHaveProperty("push");
-    expect(discoveryTriggers).not.toHaveProperty("schedule");
-    expect(workflowCronExpressions(discoveryWorkflow)).toEqual([]);
+    expect(discoveryTriggers).toHaveProperty("schedule");
+    expect(workflowCronExpressions(discoveryWorkflow)).toEqual(["8 */6 * * *", "31 3 * * *"]);
+    expect(discoveryWorkflow).toContain("github.event_name == 'workflow_dispatch' || vars.PROFFERA_DIRECTORY_DISCOVERY_SCHEDULE_ENABLED == 'true'");
     expect(discoveryWorkflow).toContain("Discover official company candidates");
     expect(discoveryWorkflow).toContain("PROFFERA_REMINDER_CRON_SECRET");
     expect(discoveryWorkflow).toContain("company-directory-discovery-ingest");
@@ -126,7 +127,7 @@ describe("automatic company directory discovery contract", () => {
     expect(discoveryWorkflow).toContain("Probe official company source");
     expect(discoveryWorkflow).toContain("daily-safety-scan");
     expect(discoveryWorkflow).toContain("official-source-changed");
-    expect(discoveryWorkflow).toContain('reason="manual-or-discovery-code-change"');
+    expect(discoveryWorkflow).toContain('reason="manual"');
     expect(discoveryWorkflow).toContain("steps.scan.outputs.run_full == 'true'");
     expect(workflowCronExpressions(discoveryWorkflow)).not.toContain("9,24,39,54 * * * *");
 

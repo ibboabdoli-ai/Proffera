@@ -15,13 +15,15 @@ import {
 } from "@/lib/company-directory-geocoding-settings";
 import { revalidatePublishedCompanyDirectoryBatch } from "@/lib/company-directory-published-revalidation";
 import { autoPublishReadyHighConfidenceCompanyDirectoryBatch } from "@/lib/company-directory-ready-auto-publish";
+import { enrichReadyCompanyDirectoryScbBatch } from "@/lib/company-directory-ready-scb-enrichment";
 import { getSql } from "@/lib/db/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const AUTOMATIC_QUEUE_CRON_BATCH_SIZE = 5;
-const PUBLISHED_REVALIDATION_AUTOMATIC_BATCH_SIZE = 2;
+// At 15-minute intervals, two checks per run cannot renew 1,405 companies in seven days.
+const PUBLISHED_REVALIDATION_AUTOMATIC_BATCH_SIZE = 3;
 const AUTOMATIC_QUEUE_HISTORY_PROVIDER = "automatic_queue";
 
 const EMPTY_QUEUE_RESULT = {
@@ -77,7 +79,7 @@ function automaticQueueErrorSummary(...values: string[]) {
 
 async function recordAutomaticQueueSyncRun(run: AutomaticQueueRun) {
   const sql = getSql();
-  if (!sql) return;
+  if (!sql) throw new Error("Cannot record directory history");
 
   await sql`
     insert into company_directory_sync_runs (
@@ -113,6 +115,18 @@ async function revalidatePublishedCompanyDirectorySafely(deadlineAt: number) {
     return {
       ...FAILED_PUBLISHED_REVALIDATION_RESULT,
       errorSummary: message,
+    };
+  }
+}
+
+async function enrichReadyScbSafely(deadlineAt: number) {
+  try {
+    return await enrichReadyCompanyDirectoryScbBatch({ deadlineAt });
+  } catch {
+    console.error("Ready SCB batch unavailable");
+    return {
+      skipped: false, reason: "worker_error", attempted: 0, saved: 0, factsRefreshed: 0,
+      scanned: 0, deferred: 0, errors: 1, errorSummary: "Ready SCB batch unavailable",
     };
   }
 }
@@ -170,40 +184,54 @@ export async function GET(request: Request) {
         ? await processCompanyDirectoryDiscoveryQueue(remainingBatchSize)
         : EMPTY_QUEUE_RESULT;
       const publishedRevalidation = await revalidatePublishedCompanyDirectorySafely(revalidationDeadlineAt);
+      // Share the existing request budget. A saved workplace is evaluated by the
+      // normal Ready publication gate on the next pass, never by the fetcher.
+      const readyScb = await enrichReadyScbSafely(revalidationDeadlineAt);
+      const geocoding = await geocodePublishedProvidersSafely(geocodingDeadlineAt, automaticQueueStartedAtMs);
+      const geoErrors = "errors" in geocoding ? geocoding.errors
+        : Number(geocoding.reason === "worker_error" || geocoding.reason === "not_configured");
       const history = {
         scanned: readyAutoPublish.scanned + newCompanies.claimed + result.claimed
-          + publishedRevalidation.selected,
+          + publishedRevalidation.selected + readyScb.attempted,
         upserted: newCompanies.processed + result.processed
-          + publishedRevalidation.revalidated,
+          + publishedRevalidation.revalidated + readyScb.saved + readyScb.factsRefreshed,
         published: readyAutoPublish.published + newCompanies.published + result.published,
         blocked: newCompanies.blocked + result.blocked + publishedRevalidation.movedToReview,
         errors: readyAutoPublish.errors + newCompanies.errors + result.errors
-          + publishedRevalidation.errors,
+          + publishedRevalidation.errors + readyScb.errors + geoErrors,
         errorSummary: automaticQueueErrorSummary(
           readyAutoPublish.errorSummary,
           newCompanies.errorSummary,
           result.errorSummary,
           publishedRevalidation.errorSummary,
+          readyScb.errorSummary,
+          geoErrors ? "Geocoding errors: " + geoErrors : "",
         ),
       };
 
       const historyRecorded = await recordAutomaticQueueSyncRunSafely({
-        status: "completed",
+        status: history.errors > 0 ? "failed" : "completed",
         startedAt: automaticQueueStartedAt,
         ...history,
       });
-      const geocoding = await geocodePublishedProvidersSafely(geocodingDeadlineAt, automaticQueueStartedAtMs);
-
+      const errors = history.errors + Number(!historyRecorded);
+      // A partial result is acknowledged without replaying successful work.
       return NextResponse.json({
-        ok: true,
+        ok: errors === 0,
         mode: "automatic_queue",
         ...result,
+        ...history,
+        errors,
+        errorSummary: automaticQueueErrorSummary(history.errorSummary, historyRecorded ? "" : "History write failed"),
+        claimed: newCompanies.claimed + result.claimed,
+        processed: newCompanies.processed + result.processed,
+        readyScb,
         newCompanies,
         readyAutoPublish,
         publishedRevalidation,
         historyRecorded,
         geocoding,
-      });
+      }, { status: errors ? 207 : 200 });
     }
 
     if (!process.env.COMPANY_DIRECTORY_SOURCE_URL?.trim()) {
