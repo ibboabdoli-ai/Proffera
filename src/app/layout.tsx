@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Hanken_Grotesk } from "next/font/google";
+import { DM_Serif_Display, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import { AnalyticsConsentControl } from "@/components/analytics/analytics-consent-control";
 import { PrimeViewGoogleAdsAnalytics } from "@/components/analytics/primeview-google-ads-analytics";
@@ -12,6 +12,14 @@ import { WebVitalsReporter } from "@/components/performance/web-vitals-reporter"
 import { siteConfig } from "@/lib/site";
 import { MARIA_PAYMENT_SHELL_HEADER } from "@/lib/maria-payment-standalone";
 import { isMariaHost, isPlatformHost, isPrimeViewHost } from "@/lib/public-site-domains";
+
+const display = DM_Serif_Display({
+  preload: false,
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-marketplace-display",
+});
 
 const hankenGrotesk = Hanken_Grotesk({
   subsets: ["latin"],
@@ -96,7 +104,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const documentLanguage = isCustomerSite ? "en-GB" : isEnglishPublicSite ? "en" : "sv";
 
   return (
-    <html lang={documentLanguage} className={isCustomerSite ? "primeview-site" : undefined}>
+    <html lang={documentLanguage} className={isCustomerSite ? "primeview-site" : mariaPaymentStandalone ? undefined : display.variable}>
       <body className={`${hankenGrotesk.variable}${isCustomerSite ? " primeview-site" : ""}`}>
         {mariaPaymentStandalone
           ? children

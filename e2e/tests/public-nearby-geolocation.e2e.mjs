@@ -1,6 +1,40 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("on-demand private location search", () => {
+  test("mobile menu, category links and nearby results keep the public search design", async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation({ latitude: 59.329323, longitude: 18.068581 });
+    await page.goto("/");
+    const header = page.locator("header");
+    const menu = header.locator("details nav");
+    const submit = page.getByRole("button", { name: "Sök företag", exact: true });
+    const checkBrand = async () => {
+      await expect(header.locator("svg").first()).toBeVisible();
+      await expect(header).toHaveCSS("color", "rgb(255, 255, 255)");
+      await expect(submit).toHaveCSS("background-color", "rgb(7, 30, 46)");
+      await expect(page.locator("select[name=radius]")).toHaveValue("10");
+      await expect(page.locator("h1 em")).toHaveCSS("color", "rgb(247, 206, 125)");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    };
+    await checkBrand();
+    await header.locator("summary").click();
+    await expect(menu.getByText("Hitta företag")).toHaveCSS("color", "rgb(7, 30, 46)");
+    await expect(menu.getByText("Om oss")).toHaveCSS("-webkit-text-fill-color", "rgb(7, 30, 46)");
+    await expect(menu.getByText("För företag")).toHaveCSS("color", "rgb(255, 255, 255)");
+    await page.keyboard.press("Escape");
+    await page.locator('#populara-tjanster a[href*="service=flytthjalp"]').click();
+    await expect(page).toHaveURL(/service=flytthjalp/);
+    await checkBrand();
+    await expect(page.getByLabel("Tjänst")).toHaveValue("Flytthjälp");
+    await page.getByLabel("Tjänst").fill("Flytt & transport");
+    await page.getByRole("button", { name: "Nära mig" }).click();
+    await expect(page).toHaveURL(/nearby=1/);
+    await expect(page.getByLabel("Tjänst")).toHaveValue("Flytt & transport");
+    await expect(page.getByText("Företag som matchar")).toBeVisible();
+    await checkBrand();
+  });
+
   test("retries transient geolocation error, searches 10 km by default and protects coordinates", async ({ page }) => {
     await page.addInitScript(() => {
       let attempts = 0;

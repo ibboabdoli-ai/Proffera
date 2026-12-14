@@ -318,12 +318,14 @@ describe("marketplace results UI contract", () => {
     expect(searchPage).toContain('tone="light"');
     expect(searchPage).toContain('layout="hero"');
     expect(searchPage).toContain("styles.searchHero");
+    expect(searchPage).toContain("marketplace.marketplaceSearch");
+    expect(searchPage).toContain("marketplace.heroCopy");
     expect(searchPage).not.toContain("<header");
     expect(results).toContain("MarketplaceCompanyCover");
     expect(results).toContain("MarketplaceCompanyLogo");
     expect(results).toContain("styles.resultCard");
     expect(results).toContain('data-marketplace-action="directory-profile"');
-    expect(styles).toContain("--marketplace-navy: #0a2e63");
+    expect(styles).toContain("--marketplace-navy: #071e2e");
     expect(styles).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(styles).toContain("prefers-reduced-motion");
   });

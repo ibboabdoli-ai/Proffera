@@ -1,7 +1,7 @@
 .page {
   min-height: calc(100vh - 5rem);
-  background: #f6f9fd;
-  color: #11213b;
+  background: #fcf8f2;
+  color: #071e2e;
 }
 
 .shell {
@@ -27,7 +27,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 22px;
-  color: #617085;
+  color: #536069;
   font-size: .72rem;
   font-weight: 800;
 }
@@ -38,24 +38,24 @@
   min-height: 36px;
   align-items: center;
   justify-content: center;
-  border: 1px solid #dce4ee;
+  border: 1px solid #ded8d0;
   border-radius: 8px;
   background: #fff;
   padding: 0 10px;
-  color: #0a2e63;
+  color: #071e2e;
   font-size: .7rem;
   font-weight: 900;
 }
 
 .languageActive {
-  border-color: #0a2e63;
-  background: #0a2e63;
+  border-color: #071e2e;
+  background: #071e2e;
   color: #fff;
 }
 
 .eyebrow {
   margin: 0;
-  color: #1469d8;
+  color: #795018;
   font-size: .68rem;
   font-weight: 900;
   letter-spacing: .16em;
@@ -64,18 +64,19 @@
 
 .title {
   margin: 8px 0 0;
-  color: #0a2e63;
+  color: #071e2e;
   font-size: clamp(2.35rem, 5vw, 4.2rem);
-  font-weight: 950;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   line-height: 1.02;
-  letter-spacing: -.05em;
+  letter-spacing: -.025em;
   text-wrap: balance;
 }
 
 .lead {
   max-width: 700px;
   margin: 13px 0 0;
-  color: #617085;
+  color: #536069;
   font-size: .96rem;
   line-height: 1.7;
 }
@@ -118,19 +119,19 @@
 }
 
 .infoCell {
-  border-top: 1px solid #dce4ee;
+  border-top: 1px solid #ded8d0;
   padding-top: 12px;
 }
 
 .infoCell strong {
   display: block;
-  color: #11213b;
+  color: #071e2e;
   font-size: .76rem;
 }
 
 .infoCell p {
   margin: 4px 0 0;
-  color: #617085;
+  color: #536069;
   font-size: .7rem;
   line-height: 1.5;
 }
@@ -143,7 +144,7 @@
 }
 
 .textLink {
-  color: #1469d8;
+  color: #795018;
   font-size: .74rem;
   font-weight: 900;
   text-decoration: underline;
@@ -151,7 +152,7 @@
 }
 
 .card {
-  border: 1px solid #dce4ee;
+  border: 1px solid #ded8d0;
   border-radius: 16px;
   background: #fff;
   padding: 24px;
@@ -160,7 +161,7 @@
 
 .cardEyebrow {
   margin: 0;
-  color: #1469d8;
+  color: #795018;
   font-size: .62rem;
   font-weight: 900;
   letter-spacing: .13em;
@@ -169,15 +170,16 @@
 
 .cardTitle {
   margin: 8px 0 0;
-  color: #0a2e63;
+  color: #071e2e;
   font-size: 1.5rem;
-  font-weight: 950;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   letter-spacing: -.025em;
 }
 
 .cardLead {
   margin: 7px 0 0;
-  color: #617085;
+  color: #536069;
   font-size: .78rem;
   line-height: 1.6;
 }
@@ -207,17 +209,17 @@
   border-radius: 7px;
   background: transparent;
   padding: 0 9px;
-  color: #0a2e63;
+  color: #071e2e;
   font-size: .72rem;
   font-weight: 900;
 }
 
 .passwordToggle:hover {
-  background: #eef5ff;
+  background: #f4ece0;
 }
 
 .passwordToggle:focus-visible {
-  outline: 2px solid #1469d8;
+  outline: 2px solid #795018;
   outline-offset: 1px;
 }
 
@@ -227,7 +229,7 @@
 }
 
 .label {
-  color: #11213b;
+  color: #071e2e;
   font-size: .76rem;
   font-weight: 850;
 }
@@ -236,11 +238,11 @@
 .select {
   width: 100%;
   min-height: 44px;
-  border: 1px solid #dce4ee;
+  border: 1px solid #ded8d0;
   border-radius: 9px;
   background: #fff;
   padding: 0 12px;
-  color: #11213b;
+  color: #071e2e;
   outline: none;
   font-size: 1rem;
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
@@ -252,7 +254,7 @@
 
 .input:focus,
 .select:focus {
-  border-color: #1469d8;
+  border-color: #795018;
   box-shadow: 0 0 0 3px rgba(20,105,216,.10);
 }
 
@@ -271,9 +273,9 @@
 
 .primaryButton {
   min-height: 44px;
-  border: 1px solid #0a2e63;
+  border: 1px solid #071e2e;
   border-radius: 8px;
-  background: #0a2e63;
+  background: #071e2e;
   padding: 0 16px;
   color: #fff;
   font-size: .78rem;
@@ -281,7 +283,7 @@
 }
 
 .primaryButton:hover {
-  background: #082654;
+  background: #18415a;
 }
 
 .primaryButton:disabled {
@@ -290,7 +292,7 @@
 }
 
 .secondaryLink {
-  color: #1469d8;
+  color: #795018;
   font-size: .72rem;
   font-weight: 850;
   text-decoration: underline;
@@ -341,7 +343,7 @@
 .planOption {
   display: grid;
   gap: 2px;
-  border: 1px solid #dce4ee;
+  border: 1px solid #ded8d0;
   border-radius: 9px;
   background: #fff;
   padding: 11px;
@@ -350,16 +352,16 @@
 
 .planOptionActive {
   border-color: #aac8ea;
-  background: #eef5ff;
+  background: #f4ece0;
 }
 
 .planOption strong {
-  color: #0a2e63;
+  color: #071e2e;
   font-size: .72rem;
 }
 
 .planOption small {
-  color: #617085;
+  color: #536069;
   font-size: .62rem;
 }
 

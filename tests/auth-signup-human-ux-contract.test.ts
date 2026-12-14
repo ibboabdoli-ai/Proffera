@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import React, { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -185,8 +185,9 @@ describe("auth and signup human-designed UX contract", () => {
     const page = source("src/app/logga-in/page.tsx");
     const signup = source("src/components/signup/signup-page.tsx");
 
-    expect(styles).toContain("#0a2e63");
-    expect(styles).toContain("#1469d8");
+    expect(styles).toContain("#071e2e");
+    expect(styles).toContain("#795018");
+    expect(styles).toContain("var(--font-marketplace-display)");
     expect(styles).toContain("prefers-reduced-motion");
     expect(page).not.toContain("radial-gradient");
     expect(signup).not.toContain("radial-gradient");

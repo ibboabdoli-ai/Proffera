@@ -28,7 +28,7 @@ export const DIRECTORY_SERVICES: DirectoryServiceDefinition[] = [
   { slug: "vvs", categorySlug: "vvs", parentServiceSlug: null, label: "VVS / Rörmokare", aliases: ["vvs", "rörmokare", "rormokare", "rör", "ror"] },
   { slug: "avloppsrensning", categorySlug: "vvs", parentServiceSlug: "vvs", label: "Avloppsrensning", aliases: ["avlopp", "stopp i avlopp", "avloppsservice"] },
   { slug: "vattenlacka", categorySlug: "vvs", parentServiceSlug: "vvs", label: "Vattenläcka", aliases: ["vattenläcka", "vattenlacka", "läckage", "lackage"] },
-  { slug: "varmepump", categorySlug: "vvs", parentServiceSlug: "vvs", label: "Värmepump", aliases: ["värmepump", "varmepump"] },
+  { slug: "varmepump", categorySlug: "vvs", parentServiceSlug: "vvs", label: "Värmepump", aliases: ["kyla & värmepumpar", "värmepump", "varmepump"] },
 
   { slug: "elinstallation", categorySlug: "elektriker", parentServiceSlug: null, label: "Elinstallation", aliases: ["elektriker", "el", "elservice", "elinstallation"] },
   { slug: "felsokning-el", categorySlug: "elektriker", parentServiceSlug: "elinstallation", label: "Felsökning el", aliases: ["elfel", "felsökning el", "felsokning el"] },
@@ -43,7 +43,7 @@ export const DIRECTORY_SERVICES: DirectoryServiceDefinition[] = [
 
   { slug: "malning", categorySlug: "maleri", parentServiceSlug: null, label: "Målning", aliases: ["målare", "malare", "måleri", "maleri"] },
   { slug: "snickeri", categorySlug: "snickeri", parentServiceSlug: null, label: "Snickeri", aliases: ["snickare", "byggnadssnickeri"] },
-  { slug: "flytthjalp", categorySlug: "flytt", parentServiceSlug: null, label: "Flytthjälp", aliases: ["flyttfirma", "flytthjälp", "flytthjalp"] },
+  { slug: "flytthjalp", categorySlug: "flytt", parentServiceSlug: null, label: "Flytthjälp", aliases: ["flytt & transport", "flyttfirma", "flytthjälp", "flytthjalp"] },
   { slug: "tradgardshjalp", categorySlug: "tradgard", parentServiceSlug: null, label: "Trädgårdshjälp", aliases: ["trädgård", "tradgard", "trädgårdshjälp", "tradgardshjalp"] },
   { slug: "hemservice", categorySlug: "hemservice", parentServiceSlug: null, label: "Hemservice", aliases: ["hemservice", "hushållsnära tjänster", "hushallsnara tjanster"] },
   { slug: "frisor", categorySlug: "frisor", parentServiceSlug: null, label: "Frisör / Barberare", aliases: ["frisör", "frisor", "barberare", "barber", "hairdresser", "hårvård", "harvard", "frisörsalong", "frisorsalong"] },

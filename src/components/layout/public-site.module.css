@@ -1,0 +1,27 @@
+/* Only the Proffera pages wrapped by the public navigation use this palette. */
+.main {
+  --pf-canvas: #fcf8f2;
+  --pf-line: #ded8d0;
+  --pf-ink: #071e2e;
+  --pf-ink-muted: #536069;
+  --pf-brand: #103449;
+  --pf-brand-deep: #041d2b;
+  --pf-brand-hover: #18415a;
+  --pf-brand-soft: #f3eadc;
+  --color-brand: var(--pf-brand);
+  --color-brand-deep: var(--pf-brand-deep);
+  --color-brand-soft: var(--pf-brand-soft);
+  --color-brand-strong: var(--pf-brand-hover);
+  --color-canvas: var(--pf-canvas);
+  --color-line: var(--pf-line);
+  --color-ink: var(--pf-ink);
+  --color-muted: var(--pf-ink-muted);
+  color: var(--pf-ink);
+  background: var(--pf-canvas);
+}
+
+.main :where(h1, h2) {
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -.025em;
+}

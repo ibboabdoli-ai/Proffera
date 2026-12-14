@@ -134,7 +134,8 @@ vi.mock("@/lib/public-read-cache", () => ({ getCachedPublishedDirectoryLocationS
 vi.mock("@/components/company-directory/public-directory-copy", () => {
   const copy = {
     eyebrow: "Directory",
-    title: "Directory",
+    title: ["Find", "a", "company"],
+    nearbyIntro: (km: string) => `Nearby within ${km} km`,
     intro: "Directory intro",
     nearbyNotice: () => "Nearby",
     addressNotice: "Address",
