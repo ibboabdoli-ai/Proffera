@@ -64,6 +64,9 @@ export function Footer({ locale, marketplace = false, consumptionOnly = false }:
           <p className={`mt-5 text-xs font-medium uppercase tracking-[0.16em] ${tertiaryText}`}>
             {status}
           </p>
+          <a href="https://www.trustpilot.com/review/proffera.se" className={`mt-3 inline-flex min-h-11 items-center text-sm underline underline-offset-4 ${secondaryText} ${linkClass}`}>
+            {locale === "en" ? "Proffera on Trustpilot" : "Proffera på Trustpilot"}
+          </a>
         </div>
 
         <div>
