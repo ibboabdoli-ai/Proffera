@@ -44,6 +44,7 @@ import {
 import {
   getMarketplaceGuestQuoteView,
   hashMarketplaceGuestToken,
+  sendMarketplaceGuestQuoteInvitation,
   submitMarketplaceGuestQuote,
 } from "@/lib/marketplace-guest-quote";
 import { getMarketplaceGuestQuoteView as getMarketplaceGuestHumanView } from "@/lib/marketplace-guest-quote-human-view";
@@ -473,6 +474,45 @@ if (RUN_POSTGRES_INTEGRATION) {
       `, [reference]);
       expect(state.rows).toEqual([{ status: "cancelled", paused: true, closures: 1 }]);
       expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
+    });
+
+    it("restricts a submitted quote to one address and revokes its delivered link through the operator route", async () => {
+      expect(await pilotControl("pause")).toBe("paused");
+      const { referenceId: reference } = await storeSyntheticQuote();
+      const request = await client.query<{ id: string }>(
+        "select id::text from quote_requests where reference_id = $1 and marketplace_outreach_scope = 'held'",
+        [reference],
+      );
+      expect(request.rows).toHaveLength(1);
+      const invite = (recipientEmail: string) => sendMarketplaceGuestQuoteInvitation({
+        quoteRequestId: request.rows[0].id, profileId, recipientEmail, adminUserId: "synthetic-pilot-admin", baseUrl,
+      });
+
+      expect(await pilotControl("allow", {
+        reference, profileId, recipientEmail: providerEmail, confirmOwnerApproval: "yes",
+      })).toBe("approved");
+      expect(await invite(providerEmail)).toMatchObject({ ok: false, code: "outreach_paused" });
+      expect(await pilotControl("resume")).toBe("resumed");
+      expect(await invite("other@integration-firm.test")).toMatchObject({ ok: false, code: "recipient_not_allowlisted" });
+      expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
+      expect(await invite(providerEmail)).toMatchObject({ ok: true });
+      const message = mocks.sendMarketplaceGuestInvitationEmail.mock.calls[0][0];
+      expect(message.recipientEmail).toBe(providerEmail);
+      const token = tokenFromUrl(message.replyUrl, "/offert/svara/");
+      expect(await getMarketplaceGuestHumanView(token)).toMatchObject({ quoteReferenceId: reference });
+
+      expect(await pilotControl("cancel", { reference })).toBe("cancelled");
+      expect(await getMarketplaceGuestHumanView(token)).toBeNull();
+      expect(await pilotControl("cancel", { reference })).toBe("cancelled");
+      expect(await pilotControl("release", { reference, confirmOpenMatching: "yes" })).toBe("not_released");
+      expect(await pilotControl("resume")).toBe("resumed");
+      expect(await getMarketplaceGuestQuoteView(token)).toBeNull();
+      expect(await submitMarketplaceGuestQuote({
+        token, priceKind: "fixed", amountMinor: 125000, availableDate: "2030-01-15", companyNote: "Synthetic offer",
+      })).toMatchObject({ ok: false });
+      expect(await invite(providerEmail)).toMatchObject({ ok: false, code: "quote_closed" });
+      expect(mocks.sendMarketplaceGuestInvitationEmail).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMarketplaceCustomerComparisonEmail).not.toHaveBeenCalled();
     });
 
     it("compares two companies' offers, selects exactly one and completes the winner's job and verified review", async () => {
