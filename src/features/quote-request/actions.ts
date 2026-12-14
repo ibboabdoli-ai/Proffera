@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 
 import { verifyCustomerAddress, type VerifiedCustomerAddress } from "@/lib/lantmateriet-address-verification";
+import { processQuoteNotifications } from "@/lib/quote-request-notifications";
 import { runMarketplaceAutoWorkerTrigger } from "@/lib/marketplace-auto-worker-trigger";
 import { resolveMarketplacePublicBaseUrl } from "@/lib/marketplace-public-base-url";
 import type { PublicLocale } from "@/lib/public-locale";
@@ -35,11 +36,16 @@ function canContinueWithoutVerifiedAddress(reason: string) {
 
 function scheduleMarketplaceAutoWorkerKick(referenceId: string) {
   after(async () => {
+    const receipts = processQuoteNotifications(referenceId);
     try {
       const result = await runMarketplaceAutoWorkerTrigger({
         baseUrl: resolveMarketplacePublicBaseUrl(),
         targetReferenceIds: [referenceId],
       });
+      if (result.ok && typeof result.skipped === "object" && result.skipped?.plan_no_safe_contacts) {
+        await receipts;
+        await processQuoteNotifications(referenceId, true);
+      }
       if (!result.ok) {
         console.error("Marketplace Auto Worker event trigger failed after Quote Request submission", {
           error: result.error,
@@ -47,6 +53,8 @@ function scheduleMarketplaceAutoWorkerKick(referenceId: string) {
       }
     } catch (error) {
       console.error("Marketplace Auto Worker event trigger failed after Quote Request submission", { error });
+    } finally {
+      await receipts;
     }
   });
 }
