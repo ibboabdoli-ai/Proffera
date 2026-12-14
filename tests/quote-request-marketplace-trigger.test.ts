@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   resolveMarketplacePublicBaseUrl: vi.fn(),
   runMarketplaceAutoWorkerTrigger: vi.fn(),
+  notices: vi.fn(),
   storeQuoteRequest: vi.fn(),
   verifyCustomerAddress: vi.fn(),
 }));
@@ -16,6 +17,7 @@ vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/lantmateriet-address-verification", () => ({
   verifyCustomerAddress: mocks.verifyCustomerAddress,
 }));
+vi.mock("@/lib/quote-request-notifications", () => ({ processQuoteNotifications: mocks.notices }));
 vi.mock("@/lib/marketplace-auto-worker-trigger", () => ({
   runMarketplaceAutoWorkerTrigger: mocks.runMarketplaceAutoWorkerTrigger,
 }));
@@ -78,11 +80,19 @@ describe("Quote Request Marketplace event trigger", () => {
 
     await mocks.afterTasks[0]?.();
 
+    expect(mocks.notices).toHaveBeenCalledWith("PRO-TEST-12345");
     expect(mocks.runMarketplaceAutoWorkerTrigger).toHaveBeenCalledTimes(1);
     expect(mocks.runMarketplaceAutoWorkerTrigger).toHaveBeenCalledWith({
       baseUrl: "https://www.proffera.se",
       targetReferenceIds: ["PRO-TEST-12345"],
     });
+  });
+
+  it("expedites the admin warning on a confirmed lack of eligible contacts", async () => {
+    mocks.runMarketplaceAutoWorkerTrigger.mockResolvedValueOnce({ ok: true, skipped: { plan_no_safe_contacts: 1 } });
+    await submitQuoteRequest(validSubmission());
+    await mocks.afterTasks[0]?.();
+    expect(mocks.notices.mock.calls).toEqual([["PRO-TEST-12345"], ["PRO-TEST-12345", true]]);
   });
 
   it("keeps a successful submission successful when the deferred worker rejects", async () => {

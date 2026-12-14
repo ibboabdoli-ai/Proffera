@@ -2,6 +2,7 @@ import "server-only";
 
 import { getSql } from "@/lib/db/server";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
+import { normalizeWorkspaceServicePublicSlug } from "@/lib/workspace-service-policy";
 import { getDashboardWorkspaceServices } from "@/lib/workspace-services-db";
 import {
   isProviderMarketplaceConversionMode,
@@ -704,6 +705,9 @@ export async function activateProviderMarketplaceService(input: {
   const requiresPrivacyRelease = Boolean(service.requires_privacy_release);
   const serviceName = String(service.name ?? "");
 
+  // Legacy drafts can have no public URL. Keep the URL independent of taxonomy.
+  const slugBase = normalizeWorkspaceServicePublicSlug(serviceName).slice(0, 111).replace(/-+$/g, "");
+  const fallbackSlug = slugBase + "-" + input.serviceId.slice(0, 8).toLowerCase();
   const published = await sql`
     with service_guard as (
       select service.id
@@ -849,12 +853,19 @@ export async function activateProviderMarketplaceService(input: {
       join profile_guard profile on true
       on conflict (profile_id, service_slug) where service_slug is not null
       do update set
+        source_type = 'owner',
         radius_km = excluded.radius_km,
         confidence = 100,
         public_visible = true,
         confirmed_at = now(),
         updated_at = now()
       where company_directory_service_areas.source_type = 'owner'
+         or (company_directory_service_areas.source_type = 'admin' and exists (
+           select 1 from admin_audit_logs evidence
+           where evidence.action = 'marketplace.confirm_service_area'
+             and evidence.new_value->>'id' = company_directory_service_areas.id::text
+             and evidence.created_at = company_directory_service_areas.confirmed_at
+         ))
       returning profile_id
     ),
     owner_relation as (
@@ -934,6 +945,7 @@ export async function activateProviderMarketplaceService(input: {
     published_service as (
       update workspace_services service
       set primary_directory_service_slug = ${input.directoryServiceSlug},
+          public_slug = coalesce(service.public_slug, ${fallbackSlug}),
           public_status = 'published',
           conversion_mode = ${input.conversionMode},
           updated_at = now()

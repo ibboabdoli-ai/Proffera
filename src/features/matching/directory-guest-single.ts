@@ -305,7 +305,7 @@ export async function getDirectoryGuestLeadMatch(quoteRequestId: string) {
       select *
       from candidate_pool
       where has_current_authority = true
-      order by quality_score desc, display_name asc, service_slug asc
+      order by (service_area_radius_km is not null) desc, quality_score desc, display_name asc, service_slug asc
       limit 500
     `;
 

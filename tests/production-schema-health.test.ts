@@ -115,10 +115,11 @@ describe("Production schema health", () => {
       "20261111_0078",
       "20261201_0079",
       "20261202_0080",
+      "20261214_0081",
     ]);
   });
 
-  it.each(["20261111_0078", "20261202_0080"])("fails closed when migration %s is missing", async (missingKey) => {
+  it.each(["20261111_0078", "20261202_0080", "20261214_0081"])("fails closed when migration %s is missing", async (missingKey) => {
     const query = vi.fn()
       .mockResolvedValueOnce({ rows: contractRows() })
       .mockResolvedValueOnce({

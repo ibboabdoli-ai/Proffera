@@ -1,6 +1,6 @@
 # Proffera Current Status
 
-Last updated: 2026-11-07
+Last updated: 2026-12-14
 
 This is the canonical factual status document for Proffera. For worker rules, live task state, current `main` SHA, roadmap order, and the stable V1 completion evidence requirements, also read `AGENTS.md`, `WORKER_BOOTSTRAP.md`, GitHub issue #548, GitHub issue #276, `docs/README.md`, and `docs/V1_LAUNCH_EVIDENCE_CONTRACT.json`.
 
@@ -20,6 +20,10 @@ The isolated `/api/maria-db-target-check` diagnostic is disabled by default. Mer
 This code has no effect until a separately authorized release configures `PROFFERA_MARIA_DB_PROOF_EXPIRES_AT` to an explicit UTC instant and enables the existing flag for that deployment. Missing, expired or more than ten minutes away means 404. A deployment that takes too long may miss the window and must remain closed. Keep the Blob store binding identical across all reachable Production deployments during the window; never delete the marker or reuse that token. Before release, validate the real Blob provider's concurrent create-only behavior in an isolated store. A separate release decision must approve the Blob marker write, environment change, redeploy, one Owner request, immediate flag reset and second redeploy. Local tests alone did not prove the actual Production endpoint or authorize those actions. The separately approved Owner-controlled Production proof completed later; issue #992 was closed on 2026-11-13. Do not re-enable the diagnostic without fresh approval.
 
 ## Current product state
+
+The public quote form schedules separate Brevo messages for the sole active super admin and customer on a new save. Migration `20261214_0081` starts a notification ledger and excludes earlier requests. The authenticated Marketplace scheduler recovers pending work, checks delivery problems and alerts the operator when no company was invited or no offer arrived after 24 hours. Customers receive a private 30-day status link. See [quote notification operations](QUOTE_REQUEST_NOTIFICATIONS.md) for deployment, verification and rollback.
+
+Marketplace prioritizes eligible companies with confirmed coverage. A super admin can record a company-confirmed service radius with evidence for a published, unclaimed profile. This leaves the existing invitation, privacy, ownership and pilot gates in force.
 
 The source now includes a contained Marketplace pilot control path: a super admin can pause all Marketplace invitation dispatch, and Quote Requests created during the pause remain held after resumption. A held request can be restricted to individually approved profile/email pairs before dispatch resumes. Automatic worker and admin wave planning filter to those pairs before filling wave slots; the database invitation guard checks the pause and exact per-request pair at both reservation and provider claim, covering automatic and manual invitations. A super admin can cancel an open held or allowlisted request through the pilot page: first the quote is closed and guest access/new offers stop, then active invitation tokens are revoked in a separate retryable statement to avoid an offer-insertion lock inversion. Held/allowlisted cancellation is terminal. The operator UI is `/admin/marketplace/pilot`. These controls require migration `20261201_0079_marketplace_pilot_controls.sql` and matching application deployment. Source code and local checks alone do not prove this migration is applied or the pilot safe in Production. The isolated PostgreSQL test must pass and the deployed Preview path must be verified before a real Production Submit. The pilot runbook and separate owner authorization still govern Production mutation and outbound contact.
 
