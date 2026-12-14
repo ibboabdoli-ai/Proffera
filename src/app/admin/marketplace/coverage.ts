@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { requireSuperAdmin } from "@/lib/admin-authorization";
 import { normalizeCompanyDirectoryServiceAreaRadius } from "@/lib/company-directory-service-area-policy";
+import { invalidatePublicDirectoryPublicProjectionByProfileId } from "@/lib/company-directory-public-cache";
 import { getSql } from "@/lib/db/server";
 
 export async function confirmServiceArea(data: FormData) {
@@ -50,7 +51,7 @@ export async function confirmServiceArea(data: FormData) {
       on conflict (profile_id, service_slug) where service_slug is not null
       do update set radius_km = excluded.radius_km, public_visible = true, confirmed_at = now(), updated_at = now()
       where company_directory_service_areas.source_type = 'admin'
-      returning profile_id, service_slug, radius_km
+      returning id, profile_id, service_slug, radius_km
     ), withdrawn as (
       delete from company_directory_service_areas area using allowed
       where ${remove} and area.profile_id = allowed.id and area.service_slug = allowed.service_slug
@@ -63,6 +64,9 @@ export async function confirmServiceArea(data: FormData) {
     select ${admin.userId}, 'marketplace.withdraw_service_area', ${evidence}, to_jsonb(withdrawn), null from withdrawn
     returning id
   `;
+  if (result.length) {
+    await invalidatePublicDirectoryPublicProjectionByProfileId(profileId);
+  }
   revalidatePath(path);
   redirect(path + (result.length ? "?coverage=saved" : "?coverage=blocked"));
 }

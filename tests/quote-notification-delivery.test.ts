@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ sql: vi.fn(), admin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sql: vi.fn(), admin: vi.fn(), invalidate: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/server", () => ({ getSql: () => mocks.sql }));
 vi.mock("@/lib/admin-authorization", () => ({ requireSuperAdmin: mocks.admin }));
+vi.mock("@/lib/company-directory-public-cache", () => ({
+  invalidatePublicDirectoryPublicProjectionByProfileId: mocks.invalidate,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(url); } }));
 
@@ -135,6 +138,17 @@ describe("operator confirmation", () => {
     })) data.set(key, value);
     return data;
   }
+
+  it.each(["confirm", "withdraw"])("invalidates the public profile after %s", async (operation) => {
+    mocks.admin.mockResolvedValue({ userId: "operator" });
+    mocks.sql.mockResolvedValueOnce([{ id: "audit" }]).mockResolvedValueOnce([]);
+    const data = input();
+    data.set("operation", operation);
+    await expect(confirmServiceArea(data)).rejects.toThrow("coverage=saved");
+    expect(mocks.invalidate).toHaveBeenCalledWith(notice.id);
+    await expect(confirmServiceArea(data)).rejects.toThrow("coverage=blocked");
+    expect(mocks.invalidate).toHaveBeenCalledTimes(1);
+  });
 
   it("requires a super admin before processing the form", async () => {
     mocks.admin.mockRejectedValue(new Error("denied"));

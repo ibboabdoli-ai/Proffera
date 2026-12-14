@@ -203,12 +203,19 @@ function ownerServiceAreaMutationQuery(
       and ${radiusKm}::numeric between 1 and 300
     on conflict (profile_id, service_slug) where service_slug is not null
     do update set
+      source_type = 'owner',
       radius_km = excluded.radius_km,
       confidence = 100,
       public_visible = true,
       confirmed_at = now(),
       updated_at = now()
     where company_directory_service_areas.source_type = 'owner'
+       or (company_directory_service_areas.source_type = 'admin' and exists (
+         select 1 from admin_audit_logs evidence
+         where evidence.action = 'marketplace.confirm_service_area'
+           and evidence.new_value->>'id' = company_directory_service_areas.id::text
+           and evidence.created_at = company_directory_service_areas.confirmed_at
+       ))
   `;
 }
 
