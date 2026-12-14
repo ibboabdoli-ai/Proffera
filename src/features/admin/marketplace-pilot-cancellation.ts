@@ -3,8 +3,12 @@ import type { QuoteRequestStatusSql } from "@/features/admin/quote-request-statu
 const pilotScopes = ["held", "allowlist"];
 const openStatuses = ["draft", "submitted", "pending_review", "approved", "matched", "answered"];
 
+export function isOpenMarketplacePilot(scope: string, status: string) {
+  return pilotScopes.includes(scope) && openStatuses.includes(status);
+}
+
 export function canCancelMarketplacePilot(scope: string, status: string) {
-  return pilotScopes.includes(scope) && (status === "cancelled" || openStatuses.includes(status));
+  return isOpenMarketplacePilot(scope, status) || (status === "cancelled" && pilotScopes.includes(scope));
 }
 
 // Separate committed statements avoid quote-row -> invitation-row inversion

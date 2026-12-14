@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,13 +7,17 @@ const mocks = vi.hoisted(() => ({
   cancelMarketplacePilotRequest: vi.fn(),
 }));
 
-vi.mock("@/lib/admin-authorization", () => ({ getAdminForArea: mocks.getAdminForArea }));
+vi.mock("@/lib/admin-authorization", () => ({
+  getAdminForArea: mocks.getAdminForArea,
+  requireSuperAdmin: vi.fn(),
+}));
 vi.mock("@/lib/db/server", () => ({ getSql: mocks.getSql }));
 vi.mock("@/features/admin/marketplace-pilot-cancellation", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/features/admin/marketplace-pilot-cancellation")>(),
   cancelMarketplacePilotRequest: mocks.cancelMarketplacePilotRequest,
 }));
 
+import MarketplacePilotPage from "@/app/admin/marketplace/pilot/page";
 import { POST } from "@/app/api/admin/marketplace/pilot-control/route";
 
 function request(action: string, origin = "https://proffera.test") {
@@ -29,6 +34,29 @@ describe("Marketplace pilot operator controls", () => {
     vi.clearAllMocks();
     mocks.getAdminForArea.mockResolvedValue({ role: "super_admin", userId: "owner" });
     mocks.getSql.mockReturnValue(vi.fn(async () => []));
+  });
+
+  it.each([
+    { status: "cancelled", restricted: false, approve: false, release: false, retry: true },
+    { status: "rejected", restricted: false, approve: false, release: false, retry: false },
+    { status: "draft", restricted: true, approve: true, release: false, retry: false },
+    { status: "submitted", restricted: false, approve: true, release: true, retry: false },
+  ])("shows only applicable controls for a held $status request during a pause", async ({
+    status, restricted, approve, release, retry,
+  }) => {
+    const reference = "PRO-TEST-1234";
+    mocks.getSql.mockReturnValue(vi.fn()
+      .mockResolvedValueOnce([{ paused: true }])
+      .mockResolvedValueOnce([{
+        reference_id: reference, status, marketplace_outreach_scope: "held", restricted_rematch: restricted,
+      }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ count: 0 }]));
+    const html = renderToStaticMarkup(await MarketplacePilotPage({ searchParams: Promise.resolve({ reference }) }));
+    expect(html).toContain(reference);
+    expect(html.includes('name="confirmOwnerApproval"')).toBe(approve);
+    expect(html.includes('name="confirmOpenMatching"')).toBe(release);
+    expect(html.includes("Försök återkalla inbjudningar igen")).toBe(retry);
   });
 
   it("rejects a non-super-admin before touching the database", async () => {

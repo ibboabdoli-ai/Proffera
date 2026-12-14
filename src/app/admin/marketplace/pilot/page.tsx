@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { canCancelMarketplacePilot } from "@/features/admin/marketplace-pilot-cancellation";
+import { canCancelMarketplacePilot, isOpenMarketplacePilot } from "@/features/admin/marketplace-pilot-cancellation";
 import { requireSuperAdmin } from "@/lib/admin-authorization";
 import { getSql } from "@/lib/db/server";
 
@@ -56,6 +56,9 @@ export default async function MarketplacePilotPage({
     : [[], [], [], []];
   const paused = controlRows[0]?.paused === true;
   const quote = quoteRows[0];
+  const canEditRecipients = paused && quote && isOpenMarketplacePilot(
+    String(quote.marketplace_outreach_scope), String(quote.status),
+  );
   const message = messages[String(params?.result ?? "")];
 
   return (
@@ -84,7 +87,7 @@ export default async function MarketplacePilotPage({
               <p>Status: {String(quote.status)} · Utskick: {String(quote.marketplace_outreach_scope)}</p>
               <h3>Godkända mottagare</h3>
               {allowedRows.length ? <ul>{allowedRows.map((row) => <li key={`${row.profile_id}:${row.email_normalized}`}>{String(row.profile_id)} · {String(row.email_normalized)}</li>)}</ul> : <p>Inga ännu.</p>}
-              {paused && ["held", "allowlist"].includes(String(quote.marketplace_outreach_scope)) && String(quote.status) !== "cancelled" ? (
+              {canEditRecipients ? (
                 <form method="post" action="/api/admin/marketplace/pilot-control" style={{ display: "grid", gap: 8, maxWidth: 550, marginBottom: 20 }}>
                   <input type="hidden" name="action" value="allow" />
                   <input type="hidden" name="reference" value={safeReference} />
@@ -94,7 +97,7 @@ export default async function MarketplacePilotPage({
                   <button type="submit">Godkänn mottagare för denna förfrågan</button>
                 </form>
               ) : null}
-              {paused && quote.marketplace_outreach_scope === "held" && quote.restricted_rematch !== true ? (
+              {canEditRecipients && quote.marketplace_outreach_scope === "held" && quote.restricted_rematch !== true ? (
                 <form method="post" action="/api/admin/marketplace/pilot-control" style={{ marginBottom: 20 }}>
                   <input type="hidden" name="action" value="release" />
                   <input type="hidden" name="reference" value={safeReference} />
