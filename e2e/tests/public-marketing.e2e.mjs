@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public marketplace smoke", () => {
+  test("account deletion instructions use one brand suffix in both languages", async ({ page }) => {
+    await page.goto("/radera-konto");
+    await expect(page).toHaveTitle("Radera ditt konto | Proffera");
+
+    await page.getByRole("article").getByRole("link", { name: "English", exact: true }).click();
+    await expect(page).toHaveTitle("Delete your account | Proffera");
+  });
+
   for (const [route, locale, label] of [
     ["/", "sv", "Hämta Android-appen på Google Play"],
     ["/en", "en", "Get the Android app on Google Play"],
