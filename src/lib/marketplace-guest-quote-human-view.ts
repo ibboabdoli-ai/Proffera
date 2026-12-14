@@ -284,6 +284,9 @@ export async function getMarketplaceGuestQuoteView(token: string): Promise<Marke
   }
 
   const winnerSelected = String(row.offer_status) === "selected";
+  // Cancellation is terminal even for a previously selected winner. Revocation
+  // rotates the token in a separate statement after the status commit.
+  if (String(row.quote_status) === "cancelled") return null;
   const quoteOpen = isQuoteRequestOpenForMatchingOrDelivery(String(row.quote_status));
   if (!quoteOpen && !winnerSelected) return null;
 

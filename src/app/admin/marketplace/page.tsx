@@ -22,6 +22,9 @@ function inviteMessage(value: string | string[] | undefined, sentValue: string |
   if (code === "business_email_required") return "Använd en företagsdomän, inte en privat/gratis e-postadress.";
   if (code === "profile_ineligible") return "Företagsprofilen är inte längre tillgänglig för gästmatchning.";
   if (code === "quote_closed") return "Förfrågan är inte längre öppen för nya företagsinbjudningar.";
+  if (code === "outreach_paused") return "Marketplace-utskick är pausade i pilotkontrollen.";
+  if (code === "quote_held") return "Förfrågan hålls kvar i pilotkontrollen och kan ännu inte bjuda in företag.";
+  if (code === "recipient_not_allowlisted") return "Företaget och adressen är inte godkända för denna pilotförfrågan.";
   if (code === "wave_limit") return "Vågen är full. Wave 1 får ha högst tre företag och Wave 2 högst två.";
   if (code === "invalid_wave") return "Ogiltig våg. Endast Wave 1 och Wave 2 är tillåtna.";
   if (code?.startsWith("email_")) return "Mejlet kunde inte skickas. Kontrollera e-postkonfigurationen.";
@@ -62,6 +65,7 @@ export default async function MarketplaceAdminPage({
   return (
     <main style={{ padding: 24, maxWidth: 1100, margin: "0 auto" }}>
       <h1>Marketplace – gästförfrågningar</h1>
+      {admin.role === "super_admin" ? <p><Link href="/admin/marketplace/pilot">Kontrollerat pilot: pausa, begränsa mottagare och avbryt</Link></p> : null}
       <p><Link href="/admin/matchning">Till verifierade workspace-matchningar</Link></p>
       <p>
         Matchningen prioriterar tjänst, verkligt avstånd när verifierade koordinater finns, bekräftat serviceområde och profilkvalitet.
