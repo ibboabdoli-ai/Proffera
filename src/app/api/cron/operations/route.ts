@@ -130,7 +130,7 @@ export async function GET(request: Request) {
       const response = await runChildJobWithTimeout(job, childSecret, operationsDeadlineAt);
       results.push({
         name: job.name,
-        ok: response.ok,
+        ok: response.ok && response.status !== 207,
         status: response.status,
       });
     } catch (error) {
@@ -144,8 +144,10 @@ export async function GET(request: Request) {
   }
 
   const ok = results.every((result) => result.ok);
+  // A Directory item failure should not replay booking reminders via QStash.
+  const failed = results.some((result) => !result.ok && result.status !== 207);
   return NextResponse.json(
     { ok, results },
-    { status: ok ? 200 : 503 },
+    { status: failed ? 503 : ok ? 200 : 207 },
   );
 }

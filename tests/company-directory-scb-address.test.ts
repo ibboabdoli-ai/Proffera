@@ -14,6 +14,17 @@ const profile = {
 };
 
 describe("Company Directory SCB public address resolution", () => {
+  it.each([
+    { addressLine: "BOX 42" }, { addressLine: "Postbox 12" }, { addressLine: false },
+    { city: true }, { postalCode: "1111" }, { postalCode: "00000" }, { postalCode: "SE11122" },
+  ])("rejects malformed or postal-only visiting addresses %j", (change) => {
+    const actual = resolveCompanyDirectoryCanonicalWorkplaceAddress(profile, [{
+      municipality: "Stockholm",
+      visitingAddress: { addressLine: "Vägen 1", city: "Stockholm", postalCode: "111 22", ...change },
+    }]);
+    expect(actual).toMatchObject({ status: "unavailable", reason: "no_complete_workplace" });
+  });
+
   it("uses the complete visiting address for a true single-workplace company instead of a company PO box", () => {
     const resolved = resolveCompanyDirectoryPublicAddress(profile, [{
       municipality: "Stockholm",

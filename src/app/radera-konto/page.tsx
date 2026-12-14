@@ -7,7 +7,7 @@ type Props = { searchParams: Promise<AuthSearchParams> };
 
 export async function generateMetadata({ searchParams }: Props) {
   const locale = resolveAuthLocale(await searchParams);
-  return { title: locale === "en" ? "Delete your account | Proffera" : "Radera ditt konto | Proffera" };
+  return { title: locale === "en" ? "Delete your account" : "Radera ditt konto" };
 }
 
 export default async function AccountDeletionPage({ searchParams }: Props) {

@@ -45,7 +45,7 @@ describe("company directory high-confidence Ready auto-publish contract", () => 
     expect(resolver).toContain("facts.last_synced_at >= profile.last_synced_at");
     expect(resolver).toContain("facts.source_payload_hash <> ''");
     expect(resolver).toContain("facts.deregistration_date is null");
-    expect(resolver).toContain("coalesce(facts.advertising_blocked, false) = false");
+    expect(resolver).toContain("facts.advertising_blocked is false");
     expect(resolver).toContain("jsonb_typeof(facts.ongoing_procedures) = 'array'");
     expect(resolver).toContain("then jsonb_array_length(facts.ongoing_procedures)");
     expect(resolver).toContain("company_directory_scb_enrichment scb");

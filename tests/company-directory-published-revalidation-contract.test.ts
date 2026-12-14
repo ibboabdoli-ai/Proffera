@@ -504,7 +504,7 @@ describe("published Directory revalidation scheduling", () => {
       expect(mocks.fullRevalidate).not.toHaveBeenCalled();
       expect(mocks.routeRevalidate).toHaveBeenCalledTimes(1);
       const publishedOptions = mocks.routeRevalidate.mock.calls[0]?.[1];
-      expect(mocks.routeRevalidate.mock.calls[0]?.[0]).toBe(2);
+      expect(mocks.routeRevalidate.mock.calls[0]?.[0]).toBe(3);
       expect(publishedOptions).toEqual({ deadlineAt: expectedDeadlineAt });
       expect(body).toMatchObject({
         ok: true,

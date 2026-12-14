@@ -112,7 +112,7 @@ describe("bounded provider-point geocoding", () => {
       expect(queryText(sql.mock.calls[5][0])).toContain("on conflict do nothing");
       expect(queryText(sql.mock.calls[7][0])).toContain("location_updated_at < now() - interval '1 day'");
       expect(sql.mock.calls[7].at(-1)).toBe(30);
-      expect(queryText(sql.mock.calls[9][0])).toContain("set status = 'completed'");
+      expect(sql.mock.calls[9][1]).toBe("completed");
       expect(mocks.getPlatformAdmin).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
@@ -172,13 +172,49 @@ describe("bounded provider-point geocoding", () => {
       await expect(geocodeDirectoryProviderPointsFromScheduler(deadlineAt))
         .resolves.toMatchObject({ skipped: false, attempted: 1, geocoded: 0, noMatch: 0, errors: 1 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const updates = sql.mock.calls.filter(([query]) => queryText(query).includes("set status = 'completed'"));
+      const updates = sql.mock.calls.filter(([query]) => queryText(query).includes("set status = ?, completed_at"));
       expect(updates).toHaveLength(1);
+      expect(updates[0][1]).toBe("failed");
       const writes = sql.mock.calls.filter(([query]) => queryText(query).includes("insert into company_directory_business_locations"));
       expect(writes).toHaveLength(1);
     } finally {
       vi.unstubAllEnvs();
       clock.mockRestore();
+    }
+  });
+
+  it("rechecks at most two old no-reference results and never accepts ambiguous matches on age", async () => {
+    vi.stubEnv("COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED", "true");
+    const prefix = "lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:";
+    const rows = ["ambiguous_exact_match", "no_reference", "no_reference", "no_reference", "no_reference"]
+      .map((reason, index) => statusRow({
+        id: "11111111-1111-4111-8111-11111111111" + index,
+        periodic_retry: index !== 1, geocode_source: prefix + reason,
+      }));
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = queryText(strings);
+      if (query.includes("insert into company_directory_business_locations")) {
+        expect(values).not.toContain(rows[0].id);
+      }
+      if (query.includes("insert into company_directory_sync_runs")) return [{ id: rows[0].id }];
+      if (query.includes("pg_extension")) return [{ ready: true }];
+      if (query.includes("from runnable_provider")) {
+        expect(query).toContain("location.geocoded_at < now() - interval '14 days'");
+        expect(query).toContain("scb.last_synced_at >= now() - interval '7 days'");
+        expect(query).toContain("order by periodic_retry asc");
+        return rows;
+      }
+      return [];
+    });
+    mocks.getSql.mockReturnValue(sql);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json([]));
+    try {
+      expect(await geocodeDirectoryProviderPointsFromScheduler(Date.now() + 55_000))
+        .toMatchObject({ attempted: 2, geocoded: 0, noMatch: 2, errors: 0 });
+      const writes = sql.mock.calls.filter(([query]) => queryText(query).includes("insert into company_directory_business_locations"));
+      expect(writes.map((args) => args[1])).toEqual([rows[2].id, rows[3].id]);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
@@ -387,6 +423,10 @@ describe("bounded provider-point geocoding", () => {
       "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:no_reference",
       "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:too_many_candidates",
     ]);
+    expect(reviewQuery).toContain("having count(distinct address_key) > 1");
+    expect(reviewQuery).toContain("as missing_contact");
+    expect(reviewQuery).toContain("as check_municipality");
+    expect(reviewQuery).toContain("as stale_point");
     expect(reviewQuery).not.toContain("profile.organization_number in");
   });
 });
