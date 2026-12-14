@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { ArrowRight, Clock3, Languages, Mail, MapPin, Phone, Star } from "lucide-react";
 import { notFound } from "next/navigation";
 
+import { CompanyImage } from "@/components/marketplace/company-image";
 import { DocumentLanguageSync } from "@/components/layout/document-language-sync";
 import { PublicBusinessContactForm } from "@/components/public-business/public-contact-form";
 import { PublicBusinessTrackedLink, PublicBusinessViewEvent } from "@/components/public-business/public-business-tracking";
@@ -99,10 +100,12 @@ export default async function PublicBusinessPage({ params, searchParams }: Props
     ? withPublicBusinessLocale(`/boka/${encodeURIComponent(business.bookingSlug)}`, locale)
     : "";
 
-  const illustrativeHeroPhoto = !experience.heroImageUrl && !experience.heroVideoUrl
-    ? serviceCategoryPhoto(services[0]?.category, services[0]?.publicSlug)
-    : null;
-  const hasHeroMedia = Boolean(experience.heroImageUrl || experience.heroVideoUrl || illustrativeHeroPhoto);
+  const heroPhoto = experience.heroImageUrl
+    || (experience.galleryEnabled && gallery.find((item) => item.mediaType === "image")?.publicUrl)
+    || (experience.servicesEnabled && services.find((service) => service.coverImageUrl)?.coverImageUrl)
+    || null;
+  const illustrativeHeroPhoto = serviceCategoryPhoto(services[0]?.category, services[0]?.publicSlug);
+  const hasHeroMedia = Boolean(heroPhoto || experience.heroVideoUrl || illustrativeHeroPhoto);
 
   return (
     <main lang={locale} style={style} className={styles.page}>
@@ -113,13 +116,9 @@ export default async function PublicBusinessPage({ params, searchParams }: Props
       <div className={styles.shell}>
         <header className={styles.header}>
           <div className={styles.identity}>
-            {experience.logoUrl ? (
-              // Public tenant logos can live on tenant-specific Blob/CDN hosts.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={experience.logoUrl} alt={`${business.companyName} ${locale === "en" ? "logo" : "logotyp"}`} className={styles.logoImage} />
-            ) : (
+            <CompanyImage src={experience.logoUrl} alt={`${business.companyName} ${locale === "en" ? "logo" : "logotyp"}`} className={styles.logoImage}>
               <div className={styles.logoFallback}>{business.companyName.slice(0, 1).toUpperCase()}</div>
-            )}
+            </CompanyImage>
             <div className={styles.identityText}>
               <p className={styles.companyName}>{business.companyName}</p>
               {business.primaryCity ? <p className={styles.companyCity}>{business.primaryCity}</p> : null}
@@ -193,17 +192,17 @@ export default async function PublicBusinessPage({ params, searchParams }: Props
                 <div className={styles.heroMedia}>
                   <video src={experience.heroVideoUrl} controls muted playsInline />
                 </div>
-              ) : experience.heroImageUrl ? (
+              ) : hasHeroMedia ? (
                 <div className={styles.heroMedia}>
-                  {/* Public tenant media can live on tenant-specific Blob/CDN hosts. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={experience.heroImageUrl} alt="" />
-                </div>
-              ) : illustrativeHeroPhoto ? (
-                <div className={styles.heroMedia}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={illustrativeHeroPhoto} alt="" />
-                  <span className={styles.photoDisclosure}>{locale === "en" ? "Illustrative photo · not this business" : "Exempelbild · inte detta företag"}</span>
+                  <CompanyImage src={heroPhoto} alt="">
+                    {illustrativeHeroPhoto ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={illustrativeHeroPhoto} alt="" />
+                        <span className={styles.photoDisclosure}>{locale === "en" ? "Illustrative photo · not this business" : "Exempelbild · inte detta företag"}</span>
+                      </>
+                    ) : null}
+                  </CompanyImage>
                 </div>
               ) : null}
             </div>
@@ -226,28 +225,24 @@ export default async function PublicBusinessPage({ params, searchParams }: Props
                   const price = formatPublicBusinessPrice(service, business.billingCurrency, locale === "en" ? "en-SE" : "sv-SE");
                   const serviceHref = withPublicBusinessLocale(urls.serviceHref(service.publicSlug), locale);
                   const modeLabel = companyCopy.serviceMode[service.conversionMode];
-                  const illustrativeServicePhoto = !service.coverImageUrl
-                    ? serviceCategoryPhoto(service.category, service.publicSlug)
-                    : null;
+                  const illustrativeServicePhoto = serviceCategoryPhoto(service.category, service.publicSlug);
 
                   return (
                     <a key={service.id} href={serviceHref} className={styles.serviceCard}>
                       <div className={styles.serviceVisual}>
-                        {service.coverImageUrl ? (
-                          // Public tenant media can live on tenant-specific Blob/CDN hosts.
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={service.coverImageUrl} alt={service.name} loading="lazy" />
-                        ) : illustrativeServicePhoto ? (
-                          <>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={illustrativeServicePhoto} alt="" loading="lazy" />
-                            <span className={styles.servicePhotoDisclosure}>{locale === "en" ? "Illustrative" : "Exempelbild"}</span>
-                          </>
-                        ) : (
-                          <div className={styles.serviceFallback}>
-                            <span>{service.name.slice(0, 1).toUpperCase()}</span>
-                          </div>
-                        )}
+                        <CompanyImage src={service.coverImageUrl} alt={service.name} lazy>
+                          {illustrativeServicePhoto ? (
+                            <>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={illustrativeServicePhoto} alt="" loading="lazy" />
+                              <span className={styles.servicePhotoDisclosure}>{locale === "en" ? "Illustrative" : "Exempelbild"}</span>
+                            </>
+                          ) : (
+                            <div className={styles.serviceFallback}>
+                              <span>{service.name.slice(0, 1).toUpperCase()}</span>
+                            </div>
+                          )}
+                        </CompanyImage>
                       </div>
 
                       <div className={styles.serviceContent}>

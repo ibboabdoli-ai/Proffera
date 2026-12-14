@@ -74,6 +74,30 @@ test.describe("public marketplace smoke", () => {
     expect(address.y).toBeGreaterThan(service.y);
   });
 
+  test("the responsive homepage keeps search controls and service destinations usable", async ({ page }) => {
+    await page.goto("/");
+    const form = page.locator("form").first();
+    const radius = form.getByLabel("Sökradie");
+    await expect(radius.locator("option")).toHaveCount(50);
+    await radius.selectOption("37");
+    await expect(radius).toHaveValue("37");
+    const submit = form.getByRole("button", { name: "Sök företag" });
+    for (const width of [1440, 1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(submit).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.locator("header summary").click();
+    await expect(page.locator("header details nav")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("header details nav")).toBeHidden();
+    const services = page.locator("#populara-tjanster a:has(img)");
+    await expect(services).toHaveCount(6);
+    await expect(services.last()).toHaveAttribute("href", "/foretag/listad?service=snickeri");
+    await services.last().click();
+    await expect(page.locator('input[name="service"]')).toHaveValue(/snicker/i);
+  });
+
   test("Swedish root offers service plus private-location discovery without a city lookup", async ({ page, context }) => {
     await context.grantPermissions(["geolocation"]);
     await context.setGeolocation({ latitude: 59.329323, longitude: 18.068581 });

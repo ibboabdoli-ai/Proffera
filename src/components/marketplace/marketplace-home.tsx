@@ -1,22 +1,8 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  BadgeCheck,
-  CheckCircle2,
-  Ellipsis,
-  Hammer,
-  House,
-  PaintRoller,
-  Search,
-  Smartphone,
-  Snowflake,
-  Sparkles,
-  Sprout,
-  Store,
-  Truck,
-  Wrench,
-  Zap,
-} from "lucide-react";
+import { DM_Serif_Display } from "next/font/google";
+import { ArrowRight, ArrowUpRight, CheckCircle2, Search, ShieldCheck, Smartphone, Store } from "lucide-react";
+
+import { serviceCategoryPhoto } from "@/lib/service-category-photo";
 
 import {
   directoryPaths,
@@ -27,29 +13,31 @@ import type { PublicLocale } from "@/lib/public-locale";
 
 import styles from "./marketplace-home.module.css";
 
+const display = DM_Serif_Display({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-marketplace-display",
+});
+
 type ServiceShortcut = {
+  shortLabel?: string;
   label: string;
   query: string | null;
 };
 
 type MarketplaceHomeCopy = {
-  eyebrow: string;
-  title: string;
+  headline: [string, string, string];
+  trust: string;
+  stepsSummary: string;
   lead: string;
   androidInstall: string;
-  trust: string[];
   categoriesTitle: string;
-  categoriesLead: string;
   categories: ServiceShortcut[];
   allServices: string;
   companiesTitle: string;
   companiesLead: string;
   allCompanies: string;
-  verified: string;
-  illustration: string;
-  profferaReviews: string;
-  viewProfile: string;
-  google: string;
   howTitle: string;
   howLead: string;
   steps: Array<{ title: string; text: string }>;
@@ -62,24 +50,21 @@ type MarketplaceHomeCopy = {
   sourcesLead: string;
   sourceOwner: string;
   sourceReviews: string;
-  heroTrustTitle: string;
-  heroTrustLead: string;
 };
 
 const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
   sv: {
-    eyebrow: "Lokala företag. Verifierade uppgifter.",
-    title: "Vad behöver du hjälp med?",
+    headline: ["Vad behöver", "du hjälp", "med?"],
+    trust: "Verifierade företagsuppgifter",
+    stepsSummary: "Boka tid · Begär offert · Se omdömen",
     lead: "Hitta företag, boka tid eller få offerter – gratis.",
     androidInstall: "Hämta Android-appen på Google Play",
-    trust: ["Gratis att söka", "Företagsuppgifter verifierade", "Boka tid · Begär offert · Se omdömen"],
     categoriesTitle: "Populära tjänster",
-    categoriesLead: "Välj en tjänst eller skriv själv vad du behöver hjälp med.",
     categories: [
       { label: "Elektriker", query: "elinstallation" },
-      { label: "VVS & rörmokare", query: "vvs" },
+      { label: "VVS & rörmokare", shortLabel: "VVS", query: "vvs" },
       { label: "Städning", query: "lokalvard" },
-      { label: "Flytt & transport", query: "flytthjalp" },
+      { label: "Flytt & transport", shortLabel: "Flytt", query: "flytthjalp" },
       { label: "Målare", query: "malning" },
       { label: "Snickare", query: "snickeri" },
       { label: "Trädgård", query: "tradgardshjalp" },
@@ -87,15 +72,10 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
       { label: "Kyla & värmepumpar", query: "varmepump" },
       { label: "Fler tjänster", query: null },
     ],
-    allServices: "Se alla tjänster",
+    allServices: "Visa alla",
     companiesTitle: "Företag nära dig",
     companiesLead: "Upptäck publicerade företag med verifierade grunduppgifter och riktig profilmedia när den finns.",
     allCompanies: "Se alla företag",
-    verified: "Verifierad",
-    illustration: "Illustrationsbild",
-    profferaReviews: "verifierade Proffera-omdömen",
-    viewProfile: "Visa profil",
-    google: "Google",
     howTitle: "Så fungerar Proffera",
     howLead: "Tre enkla steg från sökning till rätt företag.",
     steps: [
@@ -112,22 +92,19 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
     sourcesLead: "Företagsinformation från tydligt identifierade källor.",
     sourceOwner: "Företagets uppgifter",
     sourceReviews: "Proffera-omdömen",
-    heroTrustTitle: "Verifierade företag",
-    heroTrustLead: "Tryggt, enkelt och lokalt.",
   },
   en: {
-    eyebrow: "Local businesses. Verified details.",
-    title: "What do you need help with?",
+    headline: ["What do you", "need help", "with?"],
+    trust: "Verified company details",
+    stepsSummary: "Book an appointment · Request a quote · Read reviews",
     lead: "Find businesses, book an appointment or request quotes – free.",
     androidInstall: "Get the Android app on Google Play",
-    trust: ["Free to search", "Verified company details", "Book appointment · Request quote · View reviews"],
     categoriesTitle: "Popular services",
-    categoriesLead: "Choose a service or type what you need help with.",
     categories: [
       { label: "Electrician", query: "elinstallation" },
       { label: "Plumber", query: "vvs" },
       { label: "Cleaning", query: "lokalvard" },
-      { label: "Moving & transport", query: "flytthjalp" },
+      { label: "Moving & transport", shortLabel: "Moving", query: "flytthjalp" },
       { label: "Painter", query: "malning" },
       { label: "Carpenter", query: "snickeri" },
       { label: "Gardening", query: "tradgardshjalp" },
@@ -135,15 +112,10 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
       { label: "Cooling & heat pumps", query: "varmepump" },
       { label: "More services", query: null },
     ],
-    allServices: "View all services",
+    allServices: "View all",
     companiesTitle: "Businesses near you",
     companiesLead: "Discover published businesses with verified core details and real profile media where available.",
     allCompanies: "View all businesses",
-    verified: "Verified",
-    illustration: "Illustration",
-    profferaReviews: "verified Proffera reviews",
-    viewProfile: "View profile",
-    google: "Google",
     howTitle: "How Proffera works",
     howLead: "Three simple steps from search to the right business.",
     steps: [
@@ -160,23 +132,8 @@ const copy: Record<PublicLocale, MarketplaceHomeCopy> = {
     sourcesLead: "Business information from clearly identified sources.",
     sourceOwner: "Business-provided details",
     sourceReviews: "Proffera reviews",
-    heroTrustTitle: "Verified businesses",
-    heroTrustLead: "Clear, local and easy to compare.",
   },
 };
-
-const categoryIcons = [
-  Zap,
-  Wrench,
-  Sparkles,
-  Truck,
-  PaintRoller,
-  Hammer,
-  Sprout,
-  House,
-  Snowflake,
-  Ellipsis,
-] as const;
 
 const stepIcons = [Search, Store, CheckCircle2] as const;
 
@@ -193,90 +150,62 @@ export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
 
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${display.variable}`}>
       <section className={styles.hero}>
-        <div className={styles.heroGrid}>
-          <div className={`${styles.heroCopy} ${styles.contentColumn}`}>
-            <p className={styles.eyebrow}>{t.eyebrow}</p>
-            <h1 className={styles.heroTitle}>{t.title}</h1>
-            <p className={styles.heroLead}>{t.lead}</p>
-
-            <div className={styles.marketplaceSearch}>
-              <PublicDirectorySearchForm
-                locale={locale}
-                service=""
-                serviceSuggestions={serviceSuggestions}
-                tone="light"
-                layout="hero"
-              />
-            </div>
-
-            <div className={styles.trustRow}>
-              {t.trust.map((item) => (
-                <span key={item}>
-                  <CheckCircle2 aria-hidden="true" />
-                  {item}
-                </span>
-              ))}
-            </div>
-            {!insideAndroidApp && (
-              <a
-                className={`${styles.textLink} ${styles.installLink}`}
-                href={`https://play.google.com/store/apps/details?id=se.proffera.app&hl=${locale}&gl=SE`}
-              >
-                <Smartphone aria-hidden="true" />{t.androidInstall}
-              </a>
-            )}
-          </div>
-
-          <div className={styles.heroVisual} aria-hidden="true">
-            {/* Original Proffera-owned illustrative electrician image; avoid presenting the pictured person as a verified real company. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/marketplace/hero-electrician.jpg"
-              alt=""
-              className={styles.heroImage}
-            />
-            <div className={styles.heroTrustCard}>
-              <span className={styles.heroTrustIcon}><BadgeCheck aria-hidden="true" /></span>
-              <span>
-                <strong>{t.heroTrustTitle}</strong>
-                <small>{t.heroTrustLead}</small>
-              </span>
-            </div>
-          </div>
+        <div className={styles.heroCopy}>
+          <h1 className={styles.heroTitle}>
+            {t.headline[0]}<br />{t.headline[1]} <em>{t.headline[2]}</em>
+          </h1>
+          <p className={styles.heroLead}>{t.lead}</p>
+        </div>
+        <div className={styles.marketplaceSearch}>
+          <PublicDirectorySearchForm
+            locale={locale}
+            service=""
+            serviceSuggestions={serviceSuggestions}
+            tone="light"
+            layout="home"
+          />
         </div>
       </section>
+      <p className={styles.trustRow}><ShieldCheck aria-hidden="true" />{t.trust}</p>
 
-      <section id="populara-tjanster" className={`${styles.section} ${styles.sectionReveal}`}>
+      <section id="populara-tjanster" className={styles.section}>
         <div className={styles.sectionHeader}>
-          <div>
-            <h2>{t.categoriesTitle}</h2>
-            <p>{t.categoriesLead}</p>
-          </div>
+          <h2>{t.categoriesTitle}</h2>
           <Link href={paths.search} className={styles.textLink}>
-            {t.allServices}<ArrowRight aria-hidden="true" />
+            {t.allServices}<ArrowUpRight aria-hidden="true" />
           </Link>
         </div>
-
         <div className={styles.serviceRail}>
-          {t.categories.map((category, index) => {
-            const Icon = categoryIcons[index];
-            const href = category.query
-              ? `${paths.search}?service=${encodeURIComponent(category.query)}`
-              : paths.search;
-
+          {t.categories.slice(0, 6).map((category) => {
+            const photo = serviceCategoryPhoto(null, category.query);
             return (
-              <Link key={category.label} href={href} className={styles.serviceShortcut}>
-                <span className={styles.serviceIcon}><Icon aria-hidden="true" /></span>
-                <span>{category.label}</span>
+              <Link
+                key={category.label}
+                href={`${paths.search}?service=${category.query}`}
+                className={styles.serviceShortcut}
+              >
+                {photo ? (
+                  // These small, local WebP assets are already sized for the tiles.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photo} alt="" decoding="async" />
+                ) : null}
+                <span>{category.shortLabel ?? category.label}</span>
               </Link>
             );
           })}
         </div>
+        <div className={styles.otherServices}>
+          {t.categories.slice(6).map(({ label, query }) => (
+            <Link key={label} href={query ? `${paths.search}?service=${query}` : paths.search}>
+              {label}
+            </Link>
+          ))}
+        </div>
       </section>
 
-      <section className={`${styles.companySection} ${styles.sectionReveal}`}>
+      <section className={styles.companySection}>
         <div className={styles.sectionHeader}>
           <div>
             <h2>{t.companiesTitle}</h2>
@@ -293,13 +222,22 @@ export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
             : "Välj en tjänst och ange en adress eller använd din position för att hitta verifierade företag i närheten."}</p>
           <Link href={paths.search}>{t.allCompanies}<ArrowRight aria-hidden="true" /></Link>
         </div>
+        {!insideAndroidApp && (
+          <a
+            className={`${styles.textLink} ${styles.installLink}`}
+            href={`https://play.google.com/store/apps/details?id=se.proffera.app&hl=${locale}&gl=SE`}
+          >
+            <Smartphone aria-hidden="true" />{t.androidInstall}
+          </a>
+        )}
       </section>
 
-      <section id="sa-fungerar" className={`${styles.howSection} ${styles.sectionReveal}`}>
+      <section id="sa-fungerar" className={styles.howSection}>
         <div className={styles.howGrid}>
           <div>
             <h2>{t.howTitle}</h2>
             <p>{t.howLead}</p>
+            <p>{t.stepsSummary}</p>
           </div>
           <div className={styles.steps}>
             {t.steps.map((step, index) => {
@@ -319,7 +257,7 @@ export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
         </div>
       </section>
 
-      <section className={`${styles.businessSection} ${styles.sectionReveal}`}>
+      <section className={styles.businessSection}>
         <div className={styles.businessCard}>
           <div className={styles.businessCopy}>
             <p className={styles.eyebrow}>{t.businessEyebrow}</p>
@@ -333,17 +271,16 @@ export async function MarketplaceHome({ locale }: { locale: PublicLocale }) {
             </div>
           </div>
           <div className={styles.businessVisual} aria-hidden="true">
-            {/* Editorial workspace imagery; replace with Proffera-owned media before Production merge. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&q=86&w=1800"
+              src="/marketplace/hero-electrician.jpg" loading="lazy"
               alt=""
             />
           </div>
         </div>
       </section>
 
-      <section className={`${styles.sourcesSection} ${styles.sectionReveal}`}>
+      <section className={styles.sourcesSection}>
         <div className={styles.sourcesGrid}>
           <div>
             <p className={styles.eyebrow}>{t.sourcesEyebrow}</p>

@@ -205,6 +205,7 @@ async function resolvePublicBusinessProfile(
         city: business.city,
         municipality: business.municipality,
       },
+      publishedLogo: business.publishedLogo,
       media: business.media
         ? {
             url: business.media.url,

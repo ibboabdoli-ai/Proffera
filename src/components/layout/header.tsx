@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
+import styles from "./marketplace-header.module.css";
+
 import { ButtonLink } from "@/components/ui/button-link";
 import {
   getAlternateLocalePath,
@@ -73,34 +75,43 @@ export function Header({ locale, consumptionOnly = false }: HeaderProps) {
   const marketplaceHover = "hover:text-[#1469d8] focus-visible:text-[#1469d8]";
 
   return (
-    <header className={marketplaceContext
+    <header className={marketplaceHome ? styles.header : marketplaceContext
       ? "sticky top-0 z-40 border-b border-[#dce4ee] bg-white/95 backdrop-blur-xl"
       : "sticky top-0 z-40 border-b border-[#dce4ee]/80 bg-white/90 backdrop-blur-xl"
     }>
       <div
-        className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8"
+        className={marketplaceHome ? styles.bar : "mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8"}
         style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}
       >
         <Link href={homeHref} className="flex items-center" aria-label={copy.homeLabel}>
-          <Image
-            src="/brand/proffera-logo.svg"
-            alt="Proffera"
-            width={184}
-            height={48}
-            priority
-            className="h-9 w-auto"
-          />
+          {marketplaceHome ? (
+            <span className={styles.logo}>
+              <svg viewBox="0 0 49 32" fill="currentColor" aria-hidden="true">
+                <path d="M17 31 26 1h14c14 0 9 21-4 21h-7l-3 9zm14-16h5c4 0 6-7 2-7h-5zM10 5h16l-1 3H8zm-5 8h18l-1 3H3zm-4 8h19l-1 3H0z" fillRule="evenodd" />
+              </svg>
+              Proffera
+            </span>
+          ) : (
+            <Image
+              src="/brand/proffera-logo.svg"
+              alt="Proffera"
+              width={184}
+              height={48}
+              priority
+              className="h-9 w-auto"
+            />
+          )}
         </Link>
 
         <nav
-          className={`hidden items-center gap-7 text-sm font-semibold lg:flex ${marketplaceContext ? "text-[#22324c]" : "text-[#4f6178]"}`}
+          className={marketplaceHome ? styles.nav : `hidden items-center gap-7 text-sm font-semibold lg:flex ${marketplaceContext ? "text-[#22324c]" : "text-[#4f6178]"}`}
           aria-label={copy.navigationLabel}
         >
           {navigation.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className={marketplaceContext
+              className={marketplaceHome ? undefined : marketplaceContext
                 ? "transition hover:text-[#1469d8] focus:outline-none focus-visible:text-[#1469d8]"
                 : "transition hover:text-[#0a2e63] focus:outline-none focus-visible:text-[#0a2e63]"
               }
@@ -110,12 +121,12 @@ export function Header({ locale, consumptionOnly = false }: HeaderProps) {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className={marketplaceHome ? styles.actions : "hidden items-center gap-3 lg:flex"}>
           {alternateLocalePath ? (
             <a
               href={alternateLocalePath}
               aria-label={copy.languageLabel}
-              className={marketplaceContext
+              className={marketplaceHome ? styles.language : marketplaceContext
                 ? `inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-bold tracking-wide ${marketplaceText} ${marketplaceHover} focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]`
                 : "rounded-lg border border-[#cfdceb] px-2.5 py-2 text-xs font-bold tracking-wide text-[#0a2e63] transition hover:bg-[#eef5ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a2e63]"
               }
@@ -127,7 +138,7 @@ export function Header({ locale, consumptionOnly = false }: HeaderProps) {
 
           <Link
             href={loginHref}
-            className={marketplaceContext
+            className={marketplaceHome ? undefined : marketplaceContext
               ? "inline-flex min-h-10 items-center justify-center rounded-lg border border-[#cfd9e7] bg-white px-4 text-sm font-bold text-[#0a2e63] transition hover:bg-[#f6f9fd] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]"
               : "text-sm font-semibold text-[#0a2e63] transition hover:text-[#1469d8] focus:outline-none focus-visible:text-[#1469d8]"
             }
@@ -138,7 +149,7 @@ export function Header({ locale, consumptionOnly = false }: HeaderProps) {
           {marketplaceContext ? (
             <Link
               href={primaryHref}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#0a2e63] px-4 text-sm font-black !text-white transition hover:bg-[#082654] hover:!text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8] focus-visible:ring-offset-2"
+              className={marketplaceHome ? styles.business : "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#0a2e63] px-4 text-sm font-black !text-white transition hover:bg-[#082654] hover:!text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8] focus-visible:ring-offset-2"}
             >
               {primaryLabel}<ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
@@ -148,11 +159,11 @@ export function Header({ locale, consumptionOnly = false }: HeaderProps) {
         </div>
 
         <details ref={menuRef} className="relative lg:hidden">
-          <summary className={marketplaceContext
+          <summary className={marketplaceHome ? styles.toggle : marketplaceContext
             ? "flex h-11 cursor-pointer list-none items-center rounded-xl border border-[#d7e0eb] px-4 text-sm font-semibold text-[#0a2e63] marker:hidden transition hover:bg-[#f6f9fd] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]"
             : "flex h-11 cursor-pointer list-none items-center rounded-xl border border-[#d7e0eb] px-4 text-sm font-semibold text-[#0a2e63] marker:hidden transition hover:bg-[#eef5ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a2e63]"
           }>
-            {copy.menuLabel}
+            <span className={marketplaceHome ? "sr-only" : undefined}>{copy.menuLabel}</span>
           </summary>
 
           <div className={marketplaceContext

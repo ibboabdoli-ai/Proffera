@@ -72,7 +72,7 @@ describe("final Proffera design convergence", () => {
 
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Illustration: Rörfixarna AB"');
-    expect(html).toContain('src="/images/service-categories/vvs.webp"');
+    expect(html).toContain('src="/marketplace/vvs.webp"');
     expect(html).toContain("<img");
     expect(results).toContain("illustration={!trustedCardMedia}");
     expect(results).toContain("serviceSlug={result.matchedServiceSlug}");
