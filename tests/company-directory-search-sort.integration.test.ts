@@ -167,8 +167,8 @@ function postgresSql(client: Client) {
         }])]);
         // A public nearby point must be geocoded after its SCB workplace was observed.
         await client!.query(`
-          insert into company_directory_business_locations (profile_id, latitude, longitude, is_public)
-          values ($1::uuid, $2, $3, true)
+          insert into company_directory_business_locations (profile_id, latitude, longitude, is_public, geocoded_at)
+          values ($1::uuid, $2, $3, true, now())
         `, [id, latitude, longitude]);
         await client!.query(`
           update company_directory_profiles
@@ -210,6 +210,18 @@ function postgresSql(client: Client) {
         "Gamma Far AB",
         "Zulu Near AB",
       ]);
+    }, 30_000);
+
+    it("excludes points without a geocoding time from nearby results only", async () => {
+      await client!.query("update company_directory_business_locations set geocoded_at = null");
+
+      const nearby = await searchPublishedCompanyDirectory({
+        service: "vvs", latitude: 59.3000, longitude: 18.0000, radiusKm: 25, sort: "nearest",
+      });
+      const byService = await searchPublishedCompanyDirectory({ service: "vvs" });
+
+      expect(nearby.totalCount).toBe(0);
+      expect(byService.totalCount).toBe(4);
     }, 30_000);
 
     it("falls back to recommended ordering when nearest is unavailable or sort is invalid", async () => {
