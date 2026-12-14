@@ -145,7 +145,8 @@ describe("Company Directory service-city SEO landings", () => {
     vi.doMock("@/lib/company-directory-landing-seo", () => ({
       getDirectorySeoLanding: landingLookup,
     }));
-    vi.doMock("@/lib/company-directory-public-search", () => ({
+    vi.doMock("@/lib/company-directory-public-search", async (importOriginal) => ({
+      ...await importOriginal<typeof import("@/lib/company-directory-public-search")>(),
       searchPublishedCompanyDirectory: search,
     }));
     vi.doMock("react", async () => {

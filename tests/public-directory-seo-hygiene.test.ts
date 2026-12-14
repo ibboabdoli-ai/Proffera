@@ -57,6 +57,7 @@ const profile = {
   activityDescription: "Elinstallationer för företag och hushåll.",
   media: null,
 };
+const pilotPath = "/hitta/lokalvard/sodertalje";
 
 describe("public directory SEO hygiene", () => {
   beforeEach(() => {
@@ -83,12 +84,13 @@ describe("public directory SEO hygiene", () => {
     expect(siteConfig.url).toBe("https://www.proffera.se");
   });
 
-  it("temporarily blocks Company Directory crawl prefixes on the platform host", async () => {
+  it("allows only the exact cleaning pilot URL within the blocked Directory crawl prefixes", async () => {
     const policy = await robots();
     const rules = Array.isArray(policy.rules) ? policy.rules : [policy.rules];
     const platformRule = rules.find((rule) => rule.userAgent === "*");
     const disallow = Array.isArray(platformRule?.disallow) ? platformRule.disallow : [platformRule?.disallow];
 
+    expect(platformRule?.allow).toEqual(["/", `${pilotPath}$`]);
     expect(disallow).toEqual(expect.arrayContaining([
       "/foretag/listad",
       "/foretag/claim",
@@ -99,7 +101,7 @@ describe("public directory SEO hygiene", () => {
     expect(policy.host).toBe(siteConfig.url);
   });
 
-  it("keeps Company Directory search, profile and landing URLs out of the platform sitemap", async () => {
+  it("includes only the cleaning pilot among Directory landing URLs in the platform sitemap", async () => {
     const routes = await sitemap();
     const svUrl = `${siteConfig.url}/foretag/listad/${profile.slug}`;
     const enUrl = `${siteConfig.url}/en/companies/${profile.slug}`;
@@ -108,11 +110,27 @@ describe("public directory SEO hygiene", () => {
     expect(routes.some((route) => route.url === `${siteConfig.url}/en/companies`)).toBe(false);
     expect(routes.some((route) => route.url === svUrl)).toBe(false);
     expect(routes.some((route) => route.url === enUrl)).toBe(false);
-    expect(routes.some((route) => route.url.startsWith(`${siteConfig.url}/hitta/`))).toBe(false);
+    expect(routes.map((route) => route.url).filter((url) => url.startsWith(`${siteConfig.url}/hitta/`)))
+      .toEqual([`${siteConfig.url}${pilotPath}`]);
     expect(swedishListingMetadata.robots).toEqual({ index: false, follow: true });
     expect(englishListingMetadata.robots).toEqual({ index: false, follow: true });
     expect(mocks.listPublishedDirectorySitemapEntries).not.toHaveBeenCalled();
   });
+
+  it.each(["proffera.se", "chat.proffera.se", "proffera-preview.vercel.app"])(
+    "does not advertise the cleaning pilot on %s",
+    async (host) => {
+      mocks.headers.mockResolvedValue(new Headers({ host }));
+
+      const [policy, routes] = await Promise.all([robots(), sitemap()]);
+      const rules = Array.isArray(policy.rules) ? policy.rules : [policy.rules];
+      const platformRule = rules.find((rule) => rule.userAgent === "*");
+
+      expect(platformRule?.allow).toBe("/");
+      expect(platformRule?.disallow).toContain("/hitta/");
+      expect(routes.some((route) => route.url.startsWith(`${siteConfig.url}/hitta/`))).toBe(false);
+    },
+  );
 
   it("produces canonical bilingual profile metadata without duplicating the brand", async () => {
     const params = Promise.resolve({ slug: profile.slug });
