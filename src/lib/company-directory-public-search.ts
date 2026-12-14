@@ -166,6 +166,7 @@ export async function getPublishedDirectoryLocationSuggestions(limit = 50) {
                   end
                 ) = 0
                 and published_scb.source_payload_hash <> ''
+                and published_scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
                 and published_scb.last_synced_at >= now() - interval '7 days'
                 and published_scb.last_synced_at >= profile.last_synced_at
                 and published_scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = profile.updated_at::text
@@ -176,6 +177,8 @@ export async function getPublishedDirectoryLocationSuggestions(limit = 50) {
                 and jsonb_array_length(published_scb.workplaces) = 1
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->>'municipality'), '') is not null
                 and (
@@ -264,6 +267,9 @@ export async function getPublishedDirectoryLocationSuggestions(limit = 50) {
         )
         and profile.is_active = true
         and profile.privacy_blocked = false
+        -- Both authority branches require one of these statuses. Keep the
+        -- redundant guard explicit so the planner can filter before EXISTS.
+        and profile.publication_status in ('published', 'claimed')
     ), resolved as (
       select
         case
@@ -368,12 +374,16 @@ export async function searchPublishedCompanyDirectory(
        and service.is_active = true
       left join workspaces claimed_workspace
         on claimed_workspace.id = profile.claimed_workspace_id
-      left join company_directory_business_locations location
-        on location.profile_id = profile.id
-       and location.is_public = true
       left join company_directory_scb_enrichment scb_location
         on scb_location.profile_id = profile.id
        and scb_location.conflicts = '[]'::jsonb
+      left join company_directory_business_locations location
+        on location.profile_id = profile.id
+       and location.is_public = true
+       and location.geocoded_at >= coalesce(
+         nullif(scb_location.provenance #>> '{workplaceChangedAt}', '')::timestamptz,
+         scb_location.last_synced_at
+       )
       left join lateral (
         select
           owner.id,
@@ -470,6 +480,7 @@ export async function searchPublishedCompanyDirectory(
                   end
                 ) = 0
                 and published_scb.source_payload_hash <> ''
+                and published_scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
                 and published_scb.last_synced_at >= now() - interval '7 days'
                 and published_scb.last_synced_at >= profile.last_synced_at
                 and published_scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = profile.updated_at::text
@@ -480,6 +491,8 @@ export async function searchPublishedCompanyDirectory(
                 and jsonb_array_length(published_scb.workplaces) = 1
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->>'municipality'), '') is not null
                 and (
@@ -662,12 +675,16 @@ export async function searchPublishedCompanyDirectory(
        and claimed_service.is_active = true
        and claimed_service.public_status = 'published'
        and coalesce(claimed_service.primary_directory_service_slug, claimed_service.public_slug) = relation.service_slug
-      left join company_directory_business_locations location
-        on location.profile_id = profile.id
-       and location.is_public = true
       left join company_directory_scb_enrichment scb_location
         on scb_location.profile_id = profile.id
        and scb_location.conflicts = '[]'::jsonb
+      left join company_directory_business_locations location
+        on location.profile_id = profile.id
+       and location.is_public = true
+       and location.geocoded_at >= coalesce(
+         nullif(scb_location.provenance #>> '{workplaceChangedAt}', '')::timestamptz,
+         scb_location.last_synced_at
+       )
       left join lateral (
         select
           owner.id,
@@ -791,6 +808,7 @@ export async function searchPublishedCompanyDirectory(
                   end
                 ) = 0
                 and published_scb.source_payload_hash <> ''
+                and published_scb.organization_number = regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
                 and published_scb.last_synced_at >= now() - interval '7 days'
                 and published_scb.last_synced_at >= profile.last_synced_at
                 and published_scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = profile.updated_at::text
@@ -801,6 +819,8 @@ export async function searchPublishedCompanyDirectory(
                 and jsonb_array_length(published_scb.workplaces) = 1
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+                and btrim(published_scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
                 and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
                 and nullif(btrim(published_scb.workplaces->0->>'municipality'), '') is not null
                 and (

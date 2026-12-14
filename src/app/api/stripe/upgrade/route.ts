@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 import type Stripe from "stripe";
 
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getStripeClient, getStripePriceIdForPlan } from "@/lib/stripe";
 import { syncWorkspaceSubscription } from "@/lib/workspace-billing";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
@@ -17,6 +19,7 @@ function invoiceUrl(invoice: string | Stripe.Invoice | null) {
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 
@@ -29,6 +32,8 @@ export async function POST(request: Request) {
   if (!access.ok || !canManageWorkspaceMembers(access)) {
     return jsonError("Endast arbetsytans Owner kan uppgradera abonnemanget.", 403);
   }
+
+  if (isPlayReviewWorkspace(access.workspaceId)) return jsonError("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
 
   const sql = getSql();
   const stripe = getStripeClient();
@@ -71,7 +76,7 @@ export async function POST(request: Request) {
       return jsonError("Den nuvarande planen kan inte uppgraderas automatiskt.", 409);
     }
 
-    let subscription = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["latest_invoice"] });
+    let subscription = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["latest_invoice", "discounts"] });
     const subscriptionItem = subscription.items.data[0];
 
     if (subscription.metadata.workspace_id !== access.workspaceId || !subscriptionItem) {
@@ -80,6 +85,10 @@ export async function POST(request: Request) {
 
     if (subscriptionItem.price.id !== starterPriceId && subscriptionItem.price.id !== professionalPriceId) {
       return jsonError("Stripe-abonnemanget använder ett okänt pris.", 409);
+    }
+
+    if (subscription.cancel_at_period_end) {
+      return jsonError("Abonnemanget håller på att avslutas.", 409);
     }
 
     if (subscription.pending_update) {

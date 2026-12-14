@@ -17,6 +17,8 @@ const invitationRuntime = vi.hoisted(() => ({
   claimWorkspaceMemberInvitation: vi.fn(),
 }));
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("next/link", async () => {
   const ReactModule = await import("react");
   return {

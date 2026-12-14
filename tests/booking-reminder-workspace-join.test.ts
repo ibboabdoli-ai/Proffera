@@ -64,6 +64,7 @@ vi.mock("@neondatabase/serverless", () => ({
 }));
 
 import { processBookingReminders } from "@/lib/booking-reminders";
+import { reviewFixture } from "@/lib/play-review-fixture";
 
 describe("booking reminder workspace join", () => {
   beforeEach(() => {
@@ -87,7 +88,15 @@ describe("booking reminder workspace join", () => {
 
     expect(result).toEqual({ checked: 0, sent: 0, skipped: 0, failed: 0, autoCompleted: 0 });
     expect(reminderQuery).toContain("left join workspaces w on w.id::text=b.workspace_id");
+    expect(reminderQuery).toContain(`b.workspace_id<>${reviewFixture.workspaceId}`);
+    expect(state.queries.find((query) => query.includes("update bookings b"))).toContain(`b.workspace_id<>${reviewFixture.workspaceId}`);
     expect(reminderQuery).not.toContain("left join workspaces w on w.id=b.workspace_id");
+    // Manual confirmation does not verify email ownership. The generic
+    // reminder worker must not mint portal bearer tokens for these bookings.
+    expect(reminderQuery).toContain("unverified.workspace_id=b.workspace_id");
+    expect(reminderQuery).toContain("unverified.booking_id=b.id");
+    expect(reminderQuery).toContain("unverified.metadata->>'verification_mode'='temporary_no_otp'");
+    expect(reminderQuery).toContain("unverified.metadata->>'email_verified'='false'");
   });
 
   it("claims each delivery identity once across concurrent overlapping runs", async () => {

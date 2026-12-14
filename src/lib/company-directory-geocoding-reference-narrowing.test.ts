@@ -39,16 +39,14 @@ describe("Lantmäteriet reference narrowing", () => {
     ]);
   });
 
-  it("keeps compatible references when official structured street data is unavailable", () => {
+  it("keeps postal-compatible references with a missing street even when another reference matches", () => {
     const candidates = selectDirectoryAddressReferenceCandidates([
-      {
-        objektidentitet: exactRegisterUnitId,
-        adress: "Segelbåtsvägen 7, 112 64 Stockholm",
-      },
+      structuredReference(exactRegisterUnitId, "Segelbåtsvägen"),
       {
         objektidentitet: "22222222-2222-4222-8222-222222222222",
-        adressComponents: { postnummer: 11264, postort: "Stockholm" },
+        adress: "Segelbåtsvägen 7, 112 64 Stockholm",
       },
+      structuredReference("33333333-3333-4333-8333-333333333333", "Segelbåtsvägen", "17"),
     ], "11264", "Stockholm", "Segelbåtsvägen 7");
 
     expect(candidates.map((candidate) => candidate.objektidentitet)).toEqual([
@@ -66,12 +64,16 @@ describe("Lantmäteriet reference narrowing", () => {
     expect(candidates).toHaveLength(1);
   });
 
-  it("retries v1 failures once and makes v2 failures terminal", () => {
+  it("retries v1 and affected v2 failures while keeping other v2 failures and new v3 failures terminal", () => {
     const v1 = "lantmateriet_no_match_v4_2:registerenhet_v1:scb_workplace:invalid_reference";
-    const v2 = buildDirectoryGeocodingNoMatchSource("invalid_reference", "scb_workplace");
+    const v2 = "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:";
+    const v3 = buildDirectoryGeocodingNoMatchSource("too_many_candidates", "scb_workplace");
 
-    expect(v2).toBe("lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:invalid_reference");
+    expect(v3).toBe("lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:too_many_candidates");
     expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(v1)).toBe(true);
-    expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(v2)).toBe(false);
+    expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(`${v2}too_many_candidates`)).toBe(true);
+    expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(`${v2}no_reference`)).toBe(true);
+    expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(`${v2}postal_mismatch`)).toBe(false);
+    expect(shouldRetryDirectoryNoMatchAfterRegisterUnitFix(v3)).toBe(false);
   });
 });

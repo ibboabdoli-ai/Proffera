@@ -1,9 +1,11 @@
 name: Company directory automation
 
-# Automatic triggers are temporarily paused while Proffera is pre-launch.
-# Keep workflow_dispatch so the job can still be run manually when needed.
+# Pre-launch defaults to manual runs. Enable scheduled discovery separately from queue processing.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "8 */6 * * *"
+    - cron: "31 3 * * *"
 
 permissions:
   contents: read
@@ -15,6 +17,7 @@ concurrency:
 jobs:
   discover:
     name: Discover official company candidates
+    if: github.event_name == 'workflow_dispatch' || vars.PROFFERA_DIRECTORY_DISCOVERY_SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -72,7 +75,7 @@ jobs:
           with open(sys.argv[1], encoding="utf-8") as handle:
               payload = json.load(handle)
 
-          if payload.get("ok") is not True:
+          if payload.get("ok") is not True or payload.get("enabled") is not True:
               raise SystemExit(f"Company source probe failed: {payload}")
 
           probe = payload.get("sourceProbe") or {}
@@ -93,7 +96,7 @@ jobs:
 
           if [ "$EVENT_NAME" != "schedule" ]; then
             run_full="true"
-            reason="manual-or-discovery-code-change"
+            reason="manual"
           elif [ "$EVENT_SCHEDULE" = "31 3 * * *" ]; then
             run_full="true"
             reason="daily-safety-scan"

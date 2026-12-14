@@ -6,12 +6,13 @@ import { isIndexablePublicBusinessWorkspace } from "@/lib/public-business-seo";
 import { marketingIndustrySlugs } from "@/lib/marketing-industry-pages";
 import { marketingServiceSlugs } from "@/lib/marketing-service-pages";
 import { primeViewIndexableAreaPages } from "@/lib/primeview-area-pages";
+import { getMariaPublicSeoPolicy } from "@/lib/maria-public-seo-policy";
 import { primeViewSite } from "@/lib/primeview-seo";
 import { primeViewServicePages } from "@/lib/primeview-seo-pages";
 import { getCachedPublicBusinessSitemapEntries } from "@/lib/public-read-cache";
 import { localizedPublicRoutes } from "@/lib/public-locale";
 import { resolvePublicCustomDomain } from "@/lib/public-site-domain-routing";
-import { hostnameFromHostHeader, isPlatformHost, isPrimeViewHost } from "@/lib/public-site-domains";
+import { hostnameFromHostHeader, isMariaHost, isPlatformHost, isPrimeViewHost } from "@/lib/public-site-domains";
 import { siteConfig } from "@/lib/site";
 
 const swedishOnlyRoutes = [
@@ -42,6 +43,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const requestHeaders = await headers();
   const host = requestHeaders.get("host");
 
+  // The public bridal portfolio has a one-page sitemap even with bookings off.
+  if (isMariaHost(host)) return getMariaPublicSeoPolicy().sitemap;
+
   if (isPrimeViewHost(host)) {
     return primeViewRoutes.map((path) => ({
       url: new URL(path, primeViewSite.origin).toString(),
@@ -67,9 +71,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ];
   }
 
-  // Company Directory profile/landing URLs are intentionally omitted from the
-  // platform sitemap while pre-launch crawler traffic is creating avoidable
-  // Neon wakeups. Direct routes keep working; this only removes crawl discovery.
+  // Keep the Directory pilot static so sitemap requests do not query the
+  // Directory database for profiles or eligible landings.
+  const isCanonicalHost = hostnameFromHostHeader(host) === new URL(siteConfig.url).hostname;
   const publicBusinessEntries = await getCachedPublicBusinessSitemapEntries();
   const seenBusinesses = new Set<string>();
   const publicBusinessRoutes: MetadataRoute.Sitemap = [];
@@ -101,6 +105,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ];
     }),
     ...swedishOnlyRoutes.map((route) => ({ url: `${siteConfig.url}${route}`, changeFrequency: "monthly" as const, priority: 0.8 })),
+    ...(isCanonicalHost ? [{ url: `${siteConfig.url}${siteConfig.directorySeoPilotPath}` }] : []),
     ...publicBusinessRoutes,
   ];
 }

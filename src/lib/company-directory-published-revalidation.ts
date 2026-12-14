@@ -177,7 +177,8 @@ async function selectCandidates(limit: number, cursorValue: string) {
         or scb.profile_id is null
         or scb.source_payload_hash = ''
         or scb.last_synced_at is null
-        or scb.last_synced_at < now() - interval '7 days'
+        or facts.advertising_blocked is not false
+        or scb.last_synced_at < now() - interval '7 days' + interval '12 hours'
         or scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' is distinct from profile.updated_at::text
         or scb.provenance #>> '{comparisonSnapshot,officialFactsLastSyncedToken}' is distinct from facts.last_synced_at::text
         or case
@@ -202,6 +203,7 @@ async function selectCandidates(limit: number, cursorValue: string) {
         )
       )
     order by
+      case when scb.last_synced_at >= now() - interval '7 days' then 1 else 0 end,
       case
         when ${cursorValue} = '' then 0
         when regexp_replace(profile.organization_number, '\\D', '', 'g') > ${cursorValue} then 0
@@ -233,7 +235,8 @@ async function backlogCount() {
         or scb.profile_id is null
         or scb.source_payload_hash = ''
         or scb.last_synced_at is null
-        or scb.last_synced_at < now() - interval '7 days'
+        or facts.advertising_blocked is not false
+        or scb.last_synced_at < now() - interval '7 days' + interval '12 hours'
         or scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' is distinct from profile.updated_at::text
         or scb.provenance #>> '{comparisonSnapshot,officialFactsLastSyncedToken}' is distinct from facts.last_synced_at::text
         or case
@@ -411,8 +414,8 @@ export async function revalidatePublishedCompanyDirectoryBatch(
       keptPublished: 0,
       movedToReview: 0,
       deferred: 0,
-      errors: 0,
-      errorSummary: "",
+      errors: 1,
+      errorSummary: "Published SCB transport unavailable",
       reviewSummary: "",
       remaining: await backlogCount(),
     };
@@ -534,7 +537,7 @@ export async function revalidatePublishedCompanyDirectoryBatch(
           || !Boolean(row.auto_public_eligible)
           || Boolean(row.claimed_workspace_id)
           || Boolean(row.deregistration_date)
-          || Boolean(row.advertising_blocked)
+          || row.advertising_blocked !== false
           || hasBlockingOngoingProcedures(row.ongoing_procedures)
           || !pilotWorkplaceSafe;
         const scbConflictCount = Math.max(0, number(row.scb_conflict_count));
@@ -609,6 +612,7 @@ export async function revalidatePublishedCompanyDirectoryBatch(
       keptPublished,
       movedToReview,
       errors,
+      failed: errors > 0,
       errorSummary,
     });
 

@@ -17,7 +17,7 @@ export const DIRECTORY_SERVICE_CATEGORIES: DirectoryServiceCategoryDefinition[] 
   { slug: "elektriker", label: "Elektriker", aliases: ["el", "elservice", "elinstallatör", "elinstallator"] },
   { slug: "stadning", label: "Städning", aliases: ["städ", "stad", "städfirma", "stadfirma", "lokalvård", "lokalvard"] },
   { slug: "maleri", label: "Måleri", aliases: ["målare", "malare", "målning", "malning"] },
-  { slug: "snickeri", label: "Snickeri", aliases: ["snickare", "byggnadssnickeri"] },
+  { slug: "snickeri", label: "Snickeri", aliases: ["snickare", "byggnadssnickeri", "bygg"] },
   { slug: "flytt", label: "Flytt", aliases: ["flyttfirma", "flytthjälp", "flytthjalp"] },
   { slug: "tradgard", label: "Trädgård", aliases: ["trädgård", "tradgard", "trädgårdshjälp", "tradgardshjalp"] },
   { slug: "hemservice", label: "Hemservice", aliases: ["hushållsnära tjänster", "hushallsnara tjanster"] },

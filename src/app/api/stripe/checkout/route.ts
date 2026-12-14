@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 
 import { isCheckoutPlanKey } from "@/lib/billing-plans";
 import { getSql } from "@/lib/db/server";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import {
   getStripeClient,
   getStripePriceIdForPlan,
@@ -27,11 +29,12 @@ function settingsUrl(origin: string, status: "success" | "cancelled" | "error", 
 
 function isMissingStripeResource(error: unknown) {
   if (!error || typeof error !== "object") return false;
-  const stripeError = error as { code?: unknown; type?: unknown };
-  return stripeError.code === "resource_missing" || stripeError.type === "StripeInvalidRequestError";
+  const stripeError = error as { code?: unknown };
+  return stripeError.code === "resource_missing";
 }
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const requestUrl = new URL(request.url);
   const requestOrigin = request.headers.get("origin");
 
@@ -70,11 +73,14 @@ export async function POST(request: Request) {
     return fail("Endast arbetsytans Owner kan starta ett abonnemang.", 403);
   }
 
+  if (isPlayReviewWorkspace(access.workspaceId)) return fail("Abonnemangsbetalningar är avstängda för testarbetsytan.", 403);
+
   if (!isCheckoutPlanKey(planKeyValue)) {
     return fail("Välj en tillgänglig plan.", 400);
   }
 
   const planKey = planKeyValue;
+  const allowPromotionCodes = planKey === "starter";
   const sql = getSql();
   const stripe = getStripeClient();
   const priceId = getStripePriceIdForPlan(planKey);
@@ -124,7 +130,10 @@ export async function POST(request: Request) {
           const existingMarketMatches = existingSession.metadata?.billing_country_code === market.countryCode
             && existingSession.metadata?.billing_currency === market.billingCurrency
             && existingSession.metadata?.workspace_time_zone === market.timeZone;
-          if (String(existing?.stripe_price_id ?? "") === priceId && existingMarketMatches) {
+          const promotionCodeModeMatches = allowPromotionCodes
+            ? existingSession.allow_promotion_codes === true
+            : existingSession.allow_promotion_codes !== true;
+          if (String(existing?.stripe_price_id ?? "") === priceId && existingMarketMatches && promotionCodeModeMatches) {
             return checkoutResponse(existingSession.url);
           }
 
@@ -169,6 +178,7 @@ export async function POST(request: Request) {
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
+      allow_promotion_codes: allowPromotionCodes,
       customer: customerId,
       billing_address_collection: "required",
       customer_update: customerId ? { address: "auto", name: "auto" } : undefined,

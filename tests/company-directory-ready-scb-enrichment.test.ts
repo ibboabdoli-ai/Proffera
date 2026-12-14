@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
+  refreshFacts: vi.fn(),
   assessConfidence: vi.fn(),
   enrichScb: vi.fn(),
   createTransport: vi.fn(),
@@ -9,6 +10,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/server", () => ({ getSql: mocks.getSql }));
+vi.mock("@/lib/company-directory-official-facts", () => ({
+  enrichCompanyDirectoryOfficialFactsForProfile: mocks.refreshFacts,
+}));
 vi.mock("@/lib/company-directory-category-confidence", () => ({
   assessCompanyDirectoryCategoryConfidence: mocks.assessConfidence,
 }));
@@ -83,7 +87,8 @@ describe("controlled Ready SCB enrichment", () => {
 
   it("scans a bounded Ready-only, fail-closed SQL query and enriches two of five synthetic profiles", async () => {
     enablePilot();
-    const sql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => candidates(5));
+    const sql = vi.fn<(strings: TemplateStringsArray, ...values: unknown[]) => Promise<ReturnType<typeof candidates>>>()
+      .mockResolvedValue(candidates(5));
     mocks.getSql.mockReturnValue(sql);
 
     const result = await enrichReadyCompanyDirectoryScbBatch();
@@ -110,14 +115,25 @@ describe("controlled Ready SCB enrichment", () => {
     expect(query).toContain("profile.claimed_workspace_id is null");
     expect(query).toContain("facts.last_synced_at >= profile.last_synced_at");
     expect(query).toContain("facts.deregistration_date is null");
-    expect(query).toContain("facts.advertising_blocked, false");
-    expect(query).toContain("jsonb_array_length(facts.ongoing_procedures) = 0");
+    expect(query).toContain("facts.advertising_blocked is false");
+    expect(query).toContain("facts.ongoing_procedures = '[]'::jsonb");
     expect(query).toContain("scb.profile_id is null");
     expect(query).toContain("queue.state = 'failed'");
     expect(query).toContain("limit ?");
     expect(query).toContain("md5(profile.organization_number");
     expect(query).not.toContain("update company_directory_profiles");
     expect(query).not.toContain("publication_status = 'published'");
+  });
+
+  it("refreshes old facts first and waits for a new eligibility check before requesting SCB", async () => {
+    enablePilot();
+    const [company] = candidates(1);
+    mocks.getSql.mockReturnValue(vi.fn(async () => [{ ...company, refresh_facts: true }]));
+    expect(await enrichReadyCompanyDirectoryScbBatch()).toMatchObject({
+      factsRefreshed: 1, attempted: 1, saved: 0, errors: 0,
+    });
+    expect(mocks.refreshFacts).toHaveBeenCalledWith(company.id);
+    expect(mocks.enrichScb).not.toHaveBeenCalled();
   });
 
   it("never enriches more than three profiles, even if the caller asks for 100", async () => {

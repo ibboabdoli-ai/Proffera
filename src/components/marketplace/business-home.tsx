@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import Link from "next/link";
 import { ArrowRight, CalendarCheck2, CheckCircle2, ClipboardList, LayoutDashboard, Users } from "lucide-react";
 
@@ -58,7 +59,8 @@ const copy: Record<PublicLocale, BusinessHomeCopy> = {
 
 const icons = [CalendarCheck2, ClipboardList, Users, LayoutDashboard] as const;
 
-export function BusinessHome({ locale }: { locale: PublicLocale }) {
+export async function BusinessHome({ locale }: { locale: PublicLocale }) {
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const t = copy[locale];
   const signupHref = locale === "en" ? "/en/create-account" : "/skapa-konto";
   const pricingHref = locale === "en" ? "/en/pricing" : "/priser";
@@ -77,9 +79,9 @@ export function BusinessHome({ locale }: { locale: PublicLocale }) {
               <Link href={signupHref} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-control bg-brand px-6 text-sm font-black text-white transition hover:bg-brand-strong">
                 {t.primary}<ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href={pricingHref} className="inline-flex min-h-12 items-center justify-center rounded-control border border-line bg-surface px-6 text-sm font-black text-brand transition hover:bg-brand-soft">
+              {!consumptionOnly && <Link href={pricingHref} className="inline-flex min-h-12 items-center justify-center rounded-control border border-line bg-surface px-6 text-sm font-black text-brand transition hover:bg-brand-soft">
                 {t.secondary}
-              </Link>
+              </Link>}
             </div>
             <Link href={marketplaceHref} className="mt-5 inline-flex items-center gap-2 text-sm font-black text-brand hover:underline">
               ← {t.marketplace}

@@ -24,6 +24,7 @@ vi.mock("@/lib/company-directory-public-cache", () => ({
   invalidatePublicDirectoryPublicProjection: mocks.invalidateProjection,
 }));
 
+import { enqueueCompanyDirectoryCandidates } from "@/lib/company-directory-discovery-queue";
 import { enrichReadyCompanyDirectoryScbBatch } from "@/lib/company-directory-ready-scb-enrichment";
 import { autoPublishReadyHighConfidenceCompanyDirectoryBatch } from "@/lib/company-directory-ready-auto-publish";
 import { publishCompanyDirectoryProfileIfSafe } from "@/lib/company-directory-publication";
@@ -136,6 +137,7 @@ const transport = {
       await applyMigration("../db/migrations/20260809_0038_company_profile_engine_provenance.sql");
       await applyMigration("../db/migrations/20260810_0043_company_profile_discovery_queue.sql");
       await applyMigration("../db/migrations/20260812_0044_company_directory_official_facts.sql");
+      await applyMigration("../db/migrations/20260813_0047_company_directory_discovery_primary_sni.sql");
       await applyMigration("../db/migrations/20260819_0048_company_directory_scb_enrichment.sql");
     }, 120_000);
 
@@ -188,6 +190,35 @@ const transport = {
           values ('SE', $1, 'qa_fixture_pr946', $2::uuid, 'ready')`,
         [organization, id]);
       }
+    });
+
+    it("records contiguous batches atomically and leaves unchanged companies in quarantine", async () => {
+      const company = { organizationNumber: "5561234567", primarySniCode: "43210" };
+      const first = {
+        provider: "scb_hvd_bulk", sourceUrl: "https://bolagsverket.se/scb/scb_bulkfil.zip",
+        fingerprint: "a".repeat(64), discoveredCount: 3, acceptedCount: 2,
+        offset: 0, received: 1, candidates: [company], final: false,
+      };
+      const last = { ...first, offset: 1, candidates: [], final: true };
+      await expect(enqueueCompanyDirectoryCandidates(last)).rejects.toThrow("prior discovery batch");
+      await expect(enqueueCompanyDirectoryCandidates(first)).resolves.toMatchObject({ changed: 1 });
+      await expect(enqueueCompanyDirectoryCandidates(first)).resolves.toMatchObject({ changed: 0 });
+      await expect(enqueueCompanyDirectoryCandidates(last)).resolves.toMatchObject({ changed: 0 });
+      const receipt = await client!.query("select status, accepted_count from company_directory_source_snapshots");
+      expect(receipt.rows).toEqual([{ status: "completed", accepted_count: 2 }]);
+      await client!.query("update company_directory_discovery_queue set state='failed', attempt_count=5 where organization_number=$1",
+        [company.organizationNumber]);
+      const state = async () => (await client!.query(
+        "select state, attempt_count from company_directory_discovery_queue where organization_number=$1",
+        [company.organizationNumber],
+      )).rows[0];
+      const next = { ...first, fingerprint: "b".repeat(64) };
+      await enqueueCompanyDirectoryCandidates(next);
+      expect(await state()).toEqual({ state: "failed", attempt_count: 5 });
+      await enqueueCompanyDirectoryCandidates({
+        ...next, fingerprint: "c".repeat(64), candidates: [{ ...company, primarySniCode: "81210" }],
+      });
+      expect(await state()).toEqual({ state: "pending_verify", attempt_count: 0 });
     });
 
     it("enriches five mock companies in bounded batches and publishes only the one with safe official workplace", async () => {

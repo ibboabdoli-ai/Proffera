@@ -2,6 +2,7 @@ import "server-only";
 
 import { getSql } from "@/lib/db/server";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 
 export type GalleryItem = {
   id: string;
@@ -88,6 +89,7 @@ export async function getPublishedGalleryItems(workspaceSlug: string) {
 export async function createGalleryItem(input: CreateGalleryItemInput) {
   const [access, sql] = await Promise.all([getUserWorkspaceAccess(), Promise.resolve(getSql())]);
   if (!access.ok || !canManageWorkspaceSettings(access) || !sql) return false;
+  if (isPlayReviewWorkspace(access.workspaceId)) return false;
 
   const id = input.id ?? crypto.randomUUID();
   const rows = input.mediaBase64
@@ -180,6 +182,7 @@ export async function updateGalleryMediaStorage(id: string, publicUrl: string, s
 export async function updateGalleryItem(id: string, action: "publish" | "hide" | "delete") {
   const [access, sql] = await Promise.all([getUserWorkspaceAccess(), Promise.resolve(getSql())]);
   if (!access.ok || !canManageWorkspaceSettings(access) || !sql) return false;
+  if (isPlayReviewWorkspace(access.workspaceId)) return false;
   if (action === "delete") {
     const tableRows = await sql`
       select to_regclass('public.restaurant_sites')::text as table_name

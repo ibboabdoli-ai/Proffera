@@ -378,7 +378,7 @@ async function selectCandidates(limit: number, cursorValue: string) {
                 and facts.source_payload_hash <> ''
                 and facts.last_synced_at >= profile.last_synced_at
                 and facts.deregistration_date is null
-                and coalesce(facts.advertising_blocked, false) = false
+                and facts.advertising_blocked is false
                 and (
             case
               when jsonb_typeof(facts.ongoing_procedures) = 'array'
@@ -535,7 +535,7 @@ async function backlogCount() {
               and facts.source_payload_hash <> ''
               and facts.last_synced_at >= profile.last_synced_at
               and facts.deregistration_date is null
-              and coalesce(facts.advertising_blocked, false) = false
+              and facts.advertising_blocked is false
               and (
             case
               when jsonb_typeof(facts.ongoing_procedures) = 'array'
@@ -940,7 +940,7 @@ async function restoreSafeReviewProfileToReady(input: {
           and facts.last_synced_at >= profile.last_synced_at
           and facts.source_payload_hash = ${input.factsSourcePayloadHash}
           and facts.deregistration_date is null
-          and coalesce(facts.advertising_blocked, false) = false
+          and facts.advertising_blocked is false
           and (
             case
               when jsonb_typeof(facts.ongoing_procedures) = 'array'
@@ -1261,7 +1261,7 @@ export async function revalidateAllCompanyDirectoryBatch(
           || Boolean(row.privacy_blocked)
           || !Boolean(row.auto_public_eligible)
           || Boolean(row.deregistration_date)
-          || Boolean(row.advertising_blocked)
+          || row.advertising_blocked !== false
           || hasBlockingOngoingProcedures(row.ongoing_procedures)
           || !pilotWorkplaceSafe;
         const scbConflictCount = Math.max(0, number(row.scb_conflict_count));
@@ -1438,6 +1438,7 @@ export async function revalidateAllCompanyDirectoryBatch(
       kept,
       movedToReview,
       errors,
+      failed: errors > 0,
       errorSummary,
     });
 

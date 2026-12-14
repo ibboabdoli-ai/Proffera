@@ -237,4 +237,49 @@ test.describe("public critical-flow smoke", () => {
     await expect(page.getByText("Step 1 of 6")).toBeVisible();
     await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
   });
+  test("keeps private quote data out of browser storage during locale change and reload", async ({ page }) => {
+    // Keep the history in the test runner: a full document navigation would
+    // otherwise replace window.__quoteStorageWrites and hide earlier writes.
+    const storageWrites = [];
+    await page.exposeBinding("__recordQuoteStorageWrite", (_source, key, value) => {
+      storageWrites.push(`${key}=${value}`);
+    });
+    await page.addInitScript(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        void window.__recordQuoteStorageWrite(String(key), String(value)).catch(() => undefined);
+        return original.call(this, key, value);
+      };
+    });
+    await advanceQuoteToLocation(page, {
+      path: "/fa-offert",
+      nextLabel: "Fortsätt",
+      step2Text: "Steg 2 av 6",
+      step3Text: "Steg 3 av 6",
+    });
+    await page.getByLabel("Gatuadress").fill("Storgatan 99");
+    await page.getByLabel("Stad").fill("Södertälje");
+    await page.getByLabel("Postnummer").fill("151 40");
+    await page.evaluate(() => {
+      window.sessionStorage.setItem("__quote_write_probe__", "before-switch");
+      window.sessionStorage.removeItem("__quote_write_probe__");
+    });
+
+    await Promise.all([
+      page.waitForURL((url) => url.pathname === "/en/get-quote" && url.search === "?resume=1"),
+      page.getByRole("button", { name: "EN English" }).click(),
+    ]);
+    await expect(page.getByLabel("Street address")).toHaveValue("Storgatan 99");
+    await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
+    await page.evaluate(() => window.__recordQuoteStorageWrite("__checkpoint__", ""));
+    expect(storageWrites).toContain("__quote_write_probe__=before-switch");
+    expect(storageWrites).toContain("__checkpoint__=");
+    for (const privateValue of ["Storgatan 99", "Södertälje", "151 40"]) {
+      expect(storageWrites.join("\n")).not.toContain(privateValue);
+    }
+
+    await page.reload();
+    await expect(page.getByText("Step 1 of 6")).toBeVisible();
+    await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), quoteLanguageDraftKey)).toBeNull();
+  });
 });

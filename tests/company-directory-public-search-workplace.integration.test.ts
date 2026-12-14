@@ -399,6 +399,17 @@ function postgresSql(
       expect(suggestions).not.toContain("Stockholm");
     }, 30_000);
 
+    it("hides stale nearby points until the current physical workplace is geocoded", async () => {
+      await client!.query(`insert into company_directory_business_locations
+        (profile_id, latitude, longitude, is_public, geocoded_at)
+        values ($1, 59.1955, 17.6253, true, now() - interval '30 days')`, [profileId]);
+      const nearby = () => searchPublishedCompanyDirectory({ latitude: 59.1955, longitude: 17.6253, radiusKm: 5 });
+      expect((await nearby()).totalCount).toBe(0);
+      expect((await searchPublishedCompanyDirectory({ location: "Södertälje" })).totalCount).toBe(1);
+      await client!.query("update company_directory_business_locations set geocoded_at = now() where profile_id = $1", [profileId]);
+      expect((await nearby()).totalCount).toBe(1);
+    }, 30_000);
+
     it("keeps the claimed Workspace primary owner location authoritative", async () => {
       await client!.query(`
         insert into workspaces (id, status, slug, name)

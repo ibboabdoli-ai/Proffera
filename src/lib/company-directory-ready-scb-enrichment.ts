@@ -1,5 +1,7 @@
 import "server-only";
 
+import { enrichCompanyDirectoryOfficialFactsForProfile } from "@/lib/company-directory-official-facts";
+import { DIRECTORY_PILOT_MUNICIPALITY_TOKENS } from "@/lib/company-directory-policy";
 import { assessCompanyDirectoryCategoryConfidence } from "@/lib/company-directory-category-confidence";
 import { enrichCompanyDirectoryScbForProfile } from "@/lib/company-directory-scb-enrichment";
 import { createScbCompanyRegistryTransportFromEnv } from "@/lib/company-directory-scb-transport";
@@ -10,7 +12,9 @@ import { getSql } from "@/lib/db/server";
 const DEFAULT_BATCH_SIZE = 2;
 const MAX_BATCH_SIZE = 3;
 const SCAN_SIZE = 25;
-const MIN_REQUEST_HEADROOM_MS = 5_000;
+const MIN_REQUEST_HEADROOM_MS = 18_000;
+const FACTS_HEADROOM_MS = 30_000;
+const PILOT_TOKENS = DIRECTORY_PILOT_MUNICIPALITY_TOKENS.join(",");
 const ROTATION_MS = 15 * 60 * 1_000;
 
 type Result = {
@@ -19,6 +23,7 @@ type Result = {
   scanned: number;
   attempted: number;
   saved: number;
+  factsRefreshed: number;
   deferred: number;
   errors: number;
   errorSummary: string;
@@ -31,6 +36,7 @@ function emptyResult(reason: string): Result {
     scanned: 0,
     attempted: 0,
     saved: 0,
+    factsRefreshed: 0,
     deferred: 0,
     errors: 0,
     errorSummary: "",
@@ -67,16 +73,19 @@ export async function enrichReadyCompanyDirectoryScbBatch(
   }
 
   const sql = getSql();
-  if (!sql) return emptyResult("database_unavailable");
+  if (!sql) throw new Error("Ready SCB database unavailable");
 
   // The production SCB credential is already used by the separate full
   // revalidation worker. Passing a transport explicitly allows this *scoped*
   // pilot to work without changing the global SCB enable flag.
   const transport = createScbCompanyRegistryTransportFromEnv();
-  if (!transport) return emptyResult("scb_credentials_unavailable");
+  if (!transport) throw new Error("Ready SCB transport unavailable");
 
   const limit = batchLimit(options.limit ?? process.env.COMPANY_DIRECTORY_READY_SCB_BATCH_SIZE);
-  const rotationKey = String(Math.floor(Date.now() / ROTATION_MS));
+  const rotation = Math.floor(Date.now() / ROTATION_MS);
+  const rotationKey = String(rotation);
+  // One pass in four covers the wider backlog even when the local sample has low confidence.
+  const prioritizeLocal = rotation % 4 !== 0;
 
   // Profile/registered address is only a PRIORITY hint; it is never evidence
   // of an eligible workplace. The publication gate uses the physical SCB
@@ -86,7 +95,8 @@ export async function enrichReadyCompanyDirectoryScbBatch(
     select profile.id::text,
            profile.category_slug, profile.primary_sni_code,
            profile.legal_name, profile.display_name, profile.activity_description,
-           facts.registered_names, facts.sni_codes
+           facts.registered_names, facts.sni_codes,
+           facts.updated_at < now() - interval '7 days' as refresh_facts
     from company_directory_profiles profile
     join company_directory_official_facts facts on facts.profile_id = profile.id
     left join company_directory_scb_enrichment scb on scb.profile_id = profile.id
@@ -100,10 +110,16 @@ export async function enrichReadyCompanyDirectoryScbBatch(
       and facts.source_payload_hash <> ''
       and facts.last_synced_at >= profile.last_synced_at
       and facts.deregistration_date is null
-      and coalesce(facts.advertising_blocked, false) = false
-      and jsonb_typeof(facts.ongoing_procedures) = 'array'
-      and jsonb_array_length(facts.ongoing_procedures) = 0
-      and scb.profile_id is null
+      and facts.advertising_blocked is false
+      and facts.ongoing_procedures = '[]'::jsonb
+      and (
+        scb.profile_id is null
+        or scb.source_payload_hash = ''
+        or scb.organization_number <> regexp_replace(profile.organization_number, '[^0-9]', '', 'g')
+        or scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' is distinct from profile.updated_at::text
+        or scb.provenance #>> '{comparisonSnapshot,officialFactsLastSyncedToken}' is distinct from facts.last_synced_at::text
+        or scb.last_synced_at < now() - interval '7 days'
+      )
       and not exists (
         select 1
         from company_directory_discovery_queue queue
@@ -117,15 +133,18 @@ export async function enrichReadyCompanyDirectoryScbBatch(
           )
       )
     order by
-      case when lower(btrim(profile.city)) in ('stockholm', 'södertälje')
-             or lower(btrim(profile.municipality)) in ('stockholm', 'södertälje')
+      case when ${prioritizeLocal}::boolean and (lower(btrim(profile.city)) = any(string_to_array(${PILOT_TOKENS}, ','))
+             or lower(btrim(profile.municipality)) = any(string_to_array(${PILOT_TOKENS}, ',')))
         then 0 else 1 end,
+      case when scb.profile_id is null then 0 else 1 end,
+      case when facts.updated_at >= now() - interval '7 days' then 0 else 1 end,
       md5(profile.organization_number || ${rotationKey})
     limit ${SCAN_SIZE}
   `;
 
   let attempted = 0;
   let saved = 0;
+  let factsRefreshed = 0;
   let deferred = 0;
   let errors = 0;
   const messages: string[] = [];
@@ -156,8 +175,19 @@ export async function enrichReadyCompanyDirectoryScbBatch(
       continue;
     }
 
+    if (row.refresh_facts === true && options.deadlineAt && Date.now() + FACTS_HEADROOM_MS >= options.deadlineAt) {
+      deferred += 1;
+      continue;
+    }
     attempted += 1;
     try {
+      // Re-read the publication gates on a subsequent pass after refreshing
+      // an old registry record. last_synced_at can stay stable when data is unchanged.
+      if (row.refresh_facts === true) {
+        await enrichCompanyDirectoryOfficialFactsForProfile(profileId);
+        factsRefreshed += 1;
+        continue;
+      }
       const result = await enrichCompanyDirectoryScbForProfile(profileId, transport, {
         allowWhenDisabledWithExplicitTransport: true,
       });
@@ -177,6 +207,7 @@ export async function enrichReadyCompanyDirectoryScbBatch(
     scanned: candidates.length,
     attempted,
     saved,
+    factsRefreshed,
     deferred,
     errors,
     errorSummary: messages.join(" | "),

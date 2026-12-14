@@ -1,5 +1,6 @@
 import "server-only";
 
+import { assessCompanyDirectoryPilotWorkplace } from "@/lib/company-directory-pilot-location";
 import { getPlatformAdmin } from "@/lib/platform-admin";
 import { getSql } from "@/lib/db/server";
 import { assessCompanyDirectoryCategoryConfidence } from "@/lib/company-directory-category-confidence";
@@ -250,9 +251,15 @@ export async function getCompanyDirectoryAdminSnapshot(input?: {
         p.claimed_workspace_id,
         p.address_line1, p.postal_code, p.website_url,
         scb.phone as scb_phone, scb.email as scb_email, scb.postal_address as scb_postal_address,
-        scb.last_synced_at as scb_last_synced_at,
+        scb.last_synced_at as scb_last_synced_at, scb.workplaces as scb_workplaces,
+        exists (
+          select 1 from company_directory_discovery_queue q
+          where q.state = 'failed' and (q.profile_id = p.id
+            or (q.country_code = p.country_code and q.organization_number = regexp_replace(p.organization_number, '[^0-9]', '', 'g')))
+        ) as failed_verification,
         scb.source_payload_hash as scb_source_payload_hash,
-        coalesce(jsonb_array_length(scb.conflicts), 0)::int as scb_conflict_count,
+        case when jsonb_typeof(scb.conflicts) = 'array' then jsonb_array_length(scb.conflicts)
+          when scb.profile_id is null then 0 else 1 end as scb_conflict_count,
         f.registered_names, f.sni_codes, f.deregistration_date,
         f.advertising_blocked, f.ongoing_procedures,
         (
@@ -262,6 +269,7 @@ export async function getCompanyDirectoryAdminSnapshot(input?: {
         ) as official_facts_fresh,
         (
           scb.profile_id is not null
+          and scb.organization_number = regexp_replace(p.organization_number, '[^0-9]', '', 'g')
           and scb.source_payload_hash <> ''
           and scb.last_synced_at >= now() - interval '7 days'
           and scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = p.updated_at::text
@@ -318,12 +326,21 @@ export async function getCompanyDirectoryAdminSnapshot(input?: {
       if (row.claimed_workspace_id) publishSafetyReasons.push("already_claimed");
       if (!categoryConfidence.officialFactsReady) publishSafetyReasons.push("official_facts_missing");
       if (!Boolean(row.official_facts_fresh)) publishSafetyReasons.push("official_facts_stale");
-      if (!Boolean(row.scb_snapshot_fresh)) publishSafetyReasons.push("scb_evidence_stale");
+      const registered = {
+        addressLine1: text(row.address_line1).trim(), postalCode: text(row.postal_code).trim(),
+        city: text(row.city).trim(), municipality: text(row.municipality).trim(),
+      };
+      const workplace = assessCompanyDirectoryPilotWorkplace(registered, row.scb_workplaces);
+      if (row.failed_verification) publishSafetyReasons.push("failed_verification");
+      if (!row.scb_last_synced_at) publishSafetyReasons.push("scb_missing");
+      else if (!Boolean(row.scb_snapshot_fresh)) publishSafetyReasons.push("scb_evidence_stale");
+      else if (!workplace.eligible) publishSafetyReasons.push(workplace.reason);
       if (number(row.scb_conflict_count) > 0) publishSafetyReasons.push("scb_conflict");
       if (categoryConfidence.score < 95) publishSafetyReasons.push("category_confidence_below_95");
       if (row.deregistration_date) publishSafetyReasons.push("deregistered");
       if (jsonArray(row.ongoing_procedures).length > 0) publishSafetyReasons.push("ongoing_legal_procedure");
-      if (Boolean(row.advertising_blocked)) publishSafetyReasons.push("advertising_blocked");
+      if (row.advertising_blocked === true) publishSafetyReasons.push("advertising_blocked");
+      else if (row.advertising_blocked !== false) publishSafetyReasons.push("advertising_unknown");
       const profileStatus = text(row.publication_status);
       if (profileStatus === "review" && publishSafetyReasons.length === 0) {
         publishSafetyReasons.push("review_recovery_eligible");
@@ -334,15 +351,20 @@ export async function getCompanyDirectoryAdminSnapshot(input?: {
       const scbPostal = row.scb_postal_address && typeof row.scb_postal_address === "object"
         ? row.scb_postal_address as Record<string, unknown>
         : {};
-      const adminAddressLine = text(row.address_line1).trim() || text(scbPostal.addressLine).trim();
-      const adminPostalCode = text(row.postal_code).trim() || text(scbPostal.postalCode).trim();
-      const adminCity = text(row.city).trim() || text(scbPostal.city).trim();
-      const adminAddress = [adminAddressLine, [adminPostalCode, adminCity].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+      const registeredAddress = [registered.addressLine1, registered.postalCode, registered.city].filter(Boolean).join(" ");
+      const postalAddress = [scbPostal.addressLine, scbPostal.postalCode, scbPostal.city]
+        .map((value) => text(value).trim()).filter(Boolean).join(" ");
+      const visiting = workplace.address;
+      const workplaceAddress = visiting && number(row.scb_conflict_count) === 0 && row.scb_snapshot_fresh
+        ? [visiting.addressLine1, visiting.postalCode, visiting.city, visiting.municipality].join(", ")
+        : "";
       const adminContactSignals = [
         `Admin · Telefon: ${text(row.scb_phone).trim() || "–"}`,
         `Admin · E-post: ${text(row.scb_email).trim() || "–"}`,
         `Admin · Webbplats: ${text(row.website_url).trim() || "–"}`,
-        `Admin · Adress: ${adminAddress || "–"}`,
+        `Admin · Registrerad adress: ${registeredAddress || "–"}`,
+        `Admin · Postadress hos SCB: ${postalAddress || "–"}`,
+        `Admin · Besöksadress hos SCB: ${workplaceAddress || "–"}`,
         `Admin · SCB-kontakt senast synkad: ${text(row.scb_last_synced_at).trim() || "–"}`,
       ];
 

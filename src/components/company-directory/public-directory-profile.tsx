@@ -28,6 +28,7 @@ import { getPublicBusinessProfileViewForRequest } from "@/lib/business-profile-p
 import { getClaimedDirectoryWorkspaceSlug } from "@/lib/company-directory-routing";
 import type { PublicLocale } from "@/lib/public-locale";
 import { siteConfig } from "@/lib/site";
+import { serviceCategoryPhoto } from "@/lib/service-category-photo";
 
 import styles from "./public-directory-profile.module.css";
 
@@ -69,7 +70,11 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
   const lastChecked = business.lastCheckedAt
     ? new Intl.DateTimeFormat(locale === "en" ? "en-SE" : "sv-SE", { dateStyle: "medium", timeZone: "Europe/Stockholm" }).format(new Date(business.lastCheckedAt))
     : t.synced;
-  const hasMedia = Boolean(business.media?.isActualBusinessMedia && business.media.url);
+  // The public view projects the resolved media, including linked owner uploads.
+  const media = business.media?.isActualBusinessMedia && business.media.url ? business.media : null;
+  const logo = media && (media.kind === "logo" || profile.presentation.media?.role === "logo") ? media : null;
+  const photo = logo ? null : media;
+  const illustrativePhoto = !photo ? serviceCategoryPhoto(business.categorySlug, extras.services[0]?.slug) : null;
   const profilePath = `${profileBase}/${encodeURIComponent(business.slug)}`;
   const canonical = `${siteConfig.url}${profilePath}`;
   const description = business.activityDescription || `${business.companyName}${business.city ? ` i ${business.city}` : ""} – ${category}.`;
@@ -100,7 +105,8 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
         worstRating: 1,
       },
     } : {}),
-    ...(hasMedia ? { image: absoluteUrl(business.media!.url) } : {}),
+    ...(photo ? { image: absoluteUrl(photo.url) } : {}),
+    ...(logo ? { logo: absoluteUrl(logo.url) } : {}),
   };
 
   const primaryServiceSlug = extras.services[0]?.slug;
@@ -180,10 +186,15 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
         <Link href={profileBase} className={styles.backLink}>← {locale === "en" ? "Back to companies" : "Tillbaka till företag"}</Link>
 
         <article className={`${styles.profileCard} rounded-panel border-line bg-surface shadow-card`}>
-          {hasMedia ? (
+          {photo ? (
             <div className={styles.heroMedia}>
-              <Image src={business.media!.url} alt={business.companyName} fill unoptimized sizes="(max-width: 1024px) 100vw, 960px" className="object-cover" />
+              <Image src={photo.url} alt={business.companyName} fill unoptimized sizes="(max-width: 1024px) 100vw, 960px" className="object-cover" />
               <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/25 to-transparent" aria-hidden="true" />
+            </div>
+          ) : illustrativePhoto ? (
+            <div className={styles.heroMedia}>
+              <Image src={illustrativePhoto} alt="" fill sizes="(max-width: 1024px) 100vw, 960px" className="object-cover" />
+              <span className={styles.photoDisclosure}>{locale === "en" ? "Illustrative photo · not this business" : "Exempelbild · inte detta företag"}</span>
             </div>
           ) : (
             <div className={`${styles.noMediaBar} bg-brand`} aria-hidden="true" />
@@ -192,6 +203,12 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
           <div className={styles.profileBody}>
             <div className={`${styles.identityRow} border-line`}>
               <div className={styles.identityMain}>
+                {logo ? (
+                  <figure className="mb-3">
+                    <Image src={logo.url} alt={`${business.companyName} ${locale === "en" ? "logo" : "logotyp"}`} width={72} height={72} unoptimized className="size-[72px] rounded-xl border border-line bg-white p-2 object-contain" />
+                    {logo.attribution ? <figcaption className="mt-1 text-xs text-body">{logo.attribution}</figcaption> : null}
+                  </figure>
+                ) : null}
                 <div className={styles.badgeRow}>
                   <span className={`${styles.categoryBadge} bg-brand-soft text-brand`}>{category}</span>
                   <span className={`${styles.officialBadge} border-line bg-surface-subtle text-body`}><ShieldCheck aria-hidden="true" /> {t.official}</span>
@@ -365,7 +382,7 @@ export async function PublicDirectoryProfile({ slug, locale }: { slug: string; l
                   <p className="font-black text-brand">{t.sourceTitle}</p>
                   <p className="mt-1">{t.sourceLead} {t.lastChecked}: {lastChecked}.</p>
                   <p className="mt-2">{profile.identity.ownershipState === "claimed" ? t.sourceOwnerClaimed : t.sourceOwner}</p>
-                  {!hasMedia ? <p className="mt-2">{t.noImage}</p> : null}
+                  {!media ? <p className="mt-2">{illustrativePhoto ? t.noImage : t.noMedia}</p> : null}
                 </div>
               </div>
             </aside>
