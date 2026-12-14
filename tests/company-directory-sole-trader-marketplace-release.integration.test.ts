@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAdminAuditPrerequisite } from "./helpers/postgres-canonical-schema";
+
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
   getUserWorkspaceAccess: vi.fn(),
@@ -95,6 +97,7 @@ function postgresSql(client: Client) {
       await waitForPostgres();
       client = new Client({ connectionString });
       await client.connect();
+      await createAdminAuditPrerequisite(client);
 
       await client.query(`
         create table workspace_services (

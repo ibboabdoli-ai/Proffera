@@ -299,6 +299,10 @@ function postgresSql(client: Client) {
         where profile_id = $1::uuid and service_slug = $2
       `, [PROFILE_ID, TARGET_SLUG]);
       expect(result.rows).toEqual([{ source_type: "owner", radius_km: 20 }]);
+      const service = await client!.query(`
+        select public_status, public_slug from workspace_services where id = $1::uuid
+      `, [SERVICE_ID]);
+      expect(service.rows).toEqual([{ public_status: "published", public_slug: "fonsterputs-33333333" }]);
     });
 
     it("does not publish or create an owner relation when a concurrent admin area wins the unique key", async () => {
