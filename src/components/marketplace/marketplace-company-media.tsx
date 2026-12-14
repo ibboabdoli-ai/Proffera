@@ -68,13 +68,16 @@ export function MarketplaceCompanyLogo({
   name,
   url,
   size = "md",
+  locale = "sv",
 }: {
   name: string;
   url?: string | null;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
+  locale?: "sv" | "en";
 }) {
-  const [failed, setFailed] = useState(false);
-  const sizeClass = size === "sm" ? "size-11 text-xs" : "size-14 text-sm";
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const failed = Boolean(url && failedUrl === url);
+  const sizeClass = size === "sm" ? "size-11 text-xs" : size === "lg" ? "size-[72px] text-xl" : "size-14 text-sm";
 
   if (!url || failed) {
     return (
@@ -93,11 +96,11 @@ export function MarketplaceCompanyLogo({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={url}
-        alt={`${name} logotyp`}
+        alt={`${name} ${locale === "en" ? "logo" : "logotyp"}`}
         className="h-full w-full object-contain"
         loading="lazy"
         decoding="async"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(url)}
       />
     </span>
   );
@@ -118,7 +121,8 @@ export function MarketplaceCompanyCover({
   categorySlug?: string | null;
   fallbackLabel?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const failed = Boolean(url && failedUrl === url);
   const showIllustration = illustration || !url || failed;
   const categoryPhoto = serviceCategoryPhoto(categorySlug, serviceSlug);
 
@@ -147,6 +151,7 @@ export function MarketplaceCompanyCover({
         <div className="relative grid size-20 place-items-center rounded-2xl border border-[#c9d9eb] bg-white text-[#1469d8] shadow-[0_12px_30px_rgba(10,46,99,.08)]">
           <ServiceIllustrationIcon serviceSlug={serviceSlug} />
         </div>
+        {failed ? <span className="absolute right-2 top-2 text-xs">{fallbackLabel}</span> : null}
       </div>
     );
   }
@@ -161,7 +166,7 @@ export function MarketplaceCompanyCover({
         className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
         loading="lazy"
         decoding="async"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(url)}
       />
     </div>
   );

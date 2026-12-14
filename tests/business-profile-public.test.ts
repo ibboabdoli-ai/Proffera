@@ -172,6 +172,7 @@ describe("single-profile BusinessProfile resolver", () => {
     expect(view?.business.companyName).toBe("Owner Brand");
     expect(view?.business.activityDescription).toBe("Owner introduction");
     expect(view?.business.media?.url).toBe("/owner/hero.jpg");
+    expect(view?.profile.presentation.logo?.url).toBe("/owner/logo.png");
     expect(view?.business.contact.phone).toBe("070-123 45 67");
     expect(view?.extras.services).toEqual([
       expect.objectContaining({ slug: "vvs", label: "Akut VVS", sourceType: "owner", confirmed: true }),

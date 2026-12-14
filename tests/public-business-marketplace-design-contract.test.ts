@@ -214,8 +214,23 @@ describe("public business marketplace visual contract", () => {
     expect(html).toContain('aria-label="contact-form-en"');
   });
 
-  it("renders the media-free company hero in its solo layout without hero media", async () => {
-    const html = await renderCompany("sv", { heroImageUrl: "", heroVideoUrl: "" });
+  it("prefers published gallery and service photos to sample artwork when there is no hero", async () => {
+    const gallery = await renderCompany("sv", { heroImageUrl: "" });
+    expect(gallery.match(/src="https:\/\/cdn.example.test\/gallery.jpg"/g)).toHaveLength(2);
+    const service = await renderCompany("sv", { heroImageUrl: "", galleryEnabled: false });
+    expect(service).not.toContain("gallery.jpg");
+    expect(service.match(/src="https:\/\/cdn.example.test\/service.jpg"/g)).toHaveLength(2);
+  });
+
+  it("keeps a solo hero when no photo is available and the gallery is disabled", async () => {
+    const fixture = hubFixture({ heroImageUrl: "", heroVideoUrl: "", galleryEnabled: false });
+    fixture.services[0].coverImageUrl = "";
+    mocks.getPublicBusinessHub.mockResolvedValue(fixture);
+    const html = renderToStaticMarkup(await PublicBusinessPage({
+      params: Promise.resolve({ workspace: "nordic-fix" }),
+      searchParams: Promise.resolve({ lang: "sv" }),
+    }));
+    expect(html).not.toContain("gallery.jpg");
 
     expect(html).toContain(`class="${companyStyles.heroGrid} ${companyStyles.heroSolo}"`);
     expect(html).not.toContain('src="https://cdn.example.test/hero.jpg"');

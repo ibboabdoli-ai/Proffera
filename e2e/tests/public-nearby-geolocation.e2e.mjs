@@ -50,7 +50,7 @@ test.describe("on-demand private location search", () => {
     await page.getByRole("button", { name: "Nära mig" }).click();
     await expect(page.locator('p[role="status"]')).toContainText("Välj vilken tjänst");
     await page.getByLabel("Tjänst").fill("Elektriker");
-    await page.getByRole("button", { name: "Sök", exact: true }).click();
+    await page.getByRole("button", { name: "Sök företag", exact: true }).click();
     await expect(page.locator('p[role="status"]')).toContainText("Ange en adress");
     expect(new URL(page.url()).pathname).toBe("/");
   });

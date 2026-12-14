@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin, Navigation, Search } from "lucide-react";
+import { ArrowRight, ChevronDown, MapPin, Navigation, Search } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 
 import {
@@ -27,7 +27,7 @@ export function PublicDirectorySearchForm({
   serviceSuggestions: string[];
   nearbyOriginActive?: boolean;
   tone?: "light" | "dark";
-  layout?: "default" | "hero";
+  layout?: "default" | "hero" | "home";
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const t = directoryCopy[locale];
@@ -39,7 +39,10 @@ export function PublicDirectorySearchForm({
   const [pending, setPending] = useState(false);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const loading = pending || nearbyLoading;
-  const isHero = layout === "hero";
+  const isHome = layout === "home";
+  const heroCopy = locale === "sv"
+    ? { service: "T.ex. elektriker eller målare", address: "Gata, postnummer och ort", submit: "Sök företag" }
+    : { service: "E.g. electrician or painter", address: "Street, postcode and town", submit: "Find businesses" };
 
   const permissionDeniedMessage = locale === "sv"
     ? "Platsåtkomst är blockerad. Tillåt plats för proffera.se i webbläsarens eller telefonens inställningar och försök igen."
@@ -143,48 +146,77 @@ export function PublicDirectorySearchForm({
   return (
     <div>
       <form ref={formRef} method="post" onSubmit={(event) => { void submitAddressSearch(event); }}
-        className={isHero
-          ? "grid gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card lg:grid-cols-2"
-          : "grid gap-3 rounded-panel border border-line bg-surface p-3 text-ink shadow-sm lg:grid-cols-2"}
+        className={isHome
+          ? undefined
+          : layout === "hero"
+            ? "grid gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card lg:grid-cols-2"
+            : "grid gap-3 rounded-panel border border-line bg-surface p-3 text-ink shadow-sm lg:grid-cols-2"}
       >
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold text-ink">
+        <label className={isHome ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
           <span>{t.service}</span>
-          <div className="relative">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" />
+          <div className={isHome ? undefined : "relative"}>
+            <Search aria-hidden="true" className={isHome ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
             <input name="service" defaultValue={service} list={"directory-service-suggestions-" + locale}
-              autoComplete="off" maxLength={100} placeholder={t.servicePlaceholder} className={inputStyle + " pl-11"} />
+              autoComplete="off" maxLength={100} placeholder={isHome ? heroCopy.service : t.servicePlaceholder} className={isHome ? undefined : inputStyle + " pl-11"} />
           </div>
           <datalist id={"directory-service-suggestions-" + locale}>
             {serviceSuggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}
           </datalist>
         </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold text-ink">
+        <label className={isHome ? undefined : "grid min-w-0 gap-1.5 text-sm font-semibold text-ink"}>
           <span>{t.location}</span>
-          <div className="relative">
-            <MapPin aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" />
+          <div className={isHome ? undefined : "relative"}>
+            <MapPin aria-hidden="true" className={isHome ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
             <input name="address" type="text" maxLength={180} autoComplete="street-address"
-              placeholder={t.locationPlaceholder} className={inputStyle + " pl-11"} />
+              placeholder={isHome ? heroCopy.address : t.locationPlaceholder} className={isHome ? undefined : inputStyle + " pl-11"} />
           </div>
-          <span className="text-xs font-normal text-muted">{t.addressHelp}</span>
+          <span className={isHome ? "sr-only" : "text-xs font-normal text-muted"}>{t.addressHelp}</span>
         </label>
-        <div className="grid gap-2 lg:col-span-2">
-          <div className="flex items-center justify-between gap-3 text-sm font-semibold text-ink">
-            <label htmlFor={"directory-radius-" + locale}>{t.searchRadius}</label>
-            <output htmlFor={"directory-radius-" + locale}>{radiusKm} km</output>
+        {isHome ? (
+          <label>
+            <span>{t.searchRadius}</span>
+            <div>
+              <select name="radius" value={radiusKm} onChange={(event) => setRadiusKm(Number(event.target.value))}>
+                {Array.from({ length: 50 }, (_, index) => (
+                  <option key={index + 1} value={index + 1}>{index + 1} km</option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </div>
+          </label>
+        ) : (
+          <div className="grid gap-2 lg:col-span-2">
+            <div className="flex items-center justify-between gap-3 text-sm font-semibold text-ink">
+              <label htmlFor={"directory-radius-" + locale}>{t.searchRadius}</label>
+              <output htmlFor={"directory-radius-" + locale}>{radiusKm} km</output>
+            </div>
+            <input id={"directory-radius-" + locale} name="radius" type="range" min={1} max={50} step={1}
+              value={radiusKm} onChange={(event) => setRadiusKm(Number(event.target.value))} className="w-full accent-brand" />
+            <div className="flex justify-between text-xs text-muted"><span>1 km</span><span>50 km</span></div>
           </div>
-          <input id={"directory-radius-" + locale} name="radius" type="range" min={1} max={50} step={1}
-            value={radiusKm} onChange={(event) => setRadiusKm(Number(event.target.value))} className="w-full accent-brand" />
-          <div className="flex justify-between text-xs text-muted"><span>1 km</span><span>50 km</span></div>
-        </div>
-        <button type="submit" disabled={loading} className={buttonStyle + " bg-brand text-white hover:bg-brand-strong"}>
-          <Search aria-hidden="true" className="h-4 w-4" />{pending ? t.loading : t.search}
-        </button>
-        <button type="button" onClick={useNearby} disabled={loading}
-          className={buttonStyle + " border border-line bg-brand-soft text-brand hover:bg-brand-soft/70"}>
-          <Navigation aria-hidden="true" className="h-4 w-4" />{nearbyLoading ? t.loading : t.nearby}
-        </button>
+        )}
+        {isHome ? (
+          <>
+            <button type="button" onClick={useNearby} disabled={loading}>
+              <Navigation aria-hidden="true" />{nearbyLoading ? t.loading : t.nearby}
+            </button>
+            <button type="submit" disabled={loading}>
+              {pending ? t.loading : heroCopy.submit}<ArrowRight aria-hidden="true" />
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="submit" disabled={loading} className={buttonStyle + " bg-brand text-white hover:bg-brand-strong"}>
+              <Search aria-hidden="true" className="h-4 w-4" />{pending ? t.loading : t.search}
+            </button>
+            <button type="button" onClick={useNearby} disabled={loading}
+              className={buttonStyle + " border border-line bg-brand-soft text-brand hover:bg-brand-soft/70"}>
+              <Navigation aria-hidden="true" className="h-4 w-4" />{nearbyLoading ? t.loading : t.nearby}
+            </button>
+          </>
+        )}
       </form>
-      {status ? <p role="status" className={"mt-2 px-1 text-sm font-semibold " + (tone === "light" || isHero ? "text-muted" : "text-white/75")}>{status}</p> : null}
+      {status ? <p role="status" className={"mt-2 px-1 text-sm font-semibold " + (tone === "light" || layout !== "default" ? "text-muted" : "text-white/75")}>{status}</p> : null}
     </div>
   );
 }
