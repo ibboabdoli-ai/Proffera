@@ -885,6 +885,9 @@ export async function sendMarketplaceGuestQuoteInvitation(input: {
         dispatchRows = await claimDispatch();
       } catch (error) {
         const details = databaseErrorDetails(error);
+        if (details.code === "23514" && details.message.includes("marketplace_outreach_paused")) {
+          return { ok: false as const, code: "outreach_paused" };
+        }
         if (details.code === "23514" && details.message.includes("marketplace_recipient_suppressed")) {
           return { ok: false as const, code: "suppressed" };
         }

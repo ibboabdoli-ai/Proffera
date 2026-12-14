@@ -35,6 +35,7 @@ vi.mock("@/features/matching/directory-guest-single", () => ({
 }));
 
 import { POST as postPilotControl } from "@/app/api/admin/marketplace/pilot-control/route";
+import { getMarketplaceInvitationSummaries } from "@/features/matching/marketplace-invitation-state";
 import { storeQuoteRequest } from "@/features/quote-request/persistence";
 import {
   getMarketplaceCustomerComparison,
@@ -106,7 +107,7 @@ function docker(args: string[]) {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
 }
 
-function createPgSql(client: Client): SqlTag {
+function createPgSql(client: Client, afterReservation?: () => Promise<void>): SqlTag {
   const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     let text = strings[0] ?? "";
     const params: unknown[] = [];
@@ -115,6 +116,9 @@ function createPgSql(client: Client): SqlTag {
       text += `$${params.length}${strings[index + 1] ?? ""}`;
     }
     const result = await client.query(text, params);
+    if (afterReservation && /^\s*insert into marketplace_quote_invitations\b/i.test(text) && result.rowCount) {
+      await afterReservation();
+    }
     return result.rows as SqlRows;
   }) as SqlTag;
 
@@ -515,27 +519,7 @@ if (RUN_POSTGRES_INTEGRATION) {
       expect(mocks.sendMarketplaceCustomerComparisonEmail).not.toHaveBeenCalled();
     });
 
-    it("compares two companies' offers, selects exactly one and completes the winner's job and verified review", async () => {
-      await seedEligibleProvider(secondProvider);
-      expect(await pilotControl("pause")).toBe("paused");
-      const stored = await storeSyntheticQuote();
-      for (const provider of [primaryProvider, secondProvider]) {
-        expect(await pilotControl("allow", {
-          reference: stored.referenceId, profileId: provider.profileId,
-          recipientEmail: provider.recipientEmail, confirmOwnerApproval: "yes",
-        })).toBe("approved");
-      }
-      const approvals = await client.query(`
-        select new_value from admin_audit_logs where action = 'marketplace.pilot_recipient_approved'
-      `);
-      expect(approvals.rows).toHaveLength(2);
-      for (const provider of [primaryProvider, secondProvider]) {
-        expect(approvals.rows).toContainEqual({ new_value: {
-          reference_id: stored.referenceId, profile_id: provider.profileId, email: provider.recipientEmail,
-        } });
-      }
-      expect(await pilotControl("resume")).toBe("resumed");
-
+    async function mockWorkerMatch(referenceId: string, providers: (typeof primaryProvider)[]) {
       const request = await client.query<{
         id: string;
         reference_id: string;
@@ -544,7 +528,7 @@ if (RUN_POSTGRES_INTEGRATION) {
         select id::text, reference_id, created_at::text
         from quote_requests
         where reference_id = $1
-      `, [stored.referenceId]);
+      `, [referenceId]);
       const quoteRequestId = String(request.rows[0]?.id ?? "");
       expect(quoteRequestId).toMatch(/^[0-9a-f-]{36}$/u);
 
@@ -553,7 +537,7 @@ if (RUN_POSTGRES_INTEGRATION) {
         match: {
           lead: {
             id: quoteRequestId,
-            reference_id: stored.referenceId,
+            reference_id: referenceId,
             category: "vvs",
             service_type: "Rörmokare",
             city: "Södertälje",
@@ -564,7 +548,7 @@ if (RUN_POSTGRES_INTEGRATION) {
             customer_longitude: 17.6253,
             created_at: String(request.rows[0]?.created_at ?? new Date().toISOString()),
           },
-          candidates: [primaryProvider, secondProvider].map((provider) => ({
+          candidates: providers.map((provider) => ({
             profileId: provider.profileId,
             slug: provider.slug,
             companyName: provider.companyName,
@@ -587,6 +571,81 @@ if (RUN_POSTGRES_INTEGRATION) {
           radiusKm: 10,
         },
       });
+      return quoteRequestId;
+    }
+
+    it("reclaims a paused pre-claim reservation after lease expiry without retrying a claimed attempt", async () => {
+      expect(await pilotControl("pause")).toBe("paused");
+      const { referenceId: reference } = await storeSyntheticQuote();
+      expect(await pilotControl("allow", {
+        reference, profileId, recipientEmail: providerEmail, confirmOwnerApproval: "yes",
+      })).toBe("approved");
+      expect(await pilotControl("resume")).toBe("resumed");
+      const id = await mockWorkerMatch(reference, [primaryProvider]);
+      const runWorker = () => processMarketplaceAutoWorker({
+        baseUrl, targetReferenceIds: [reference], batchSize: 1, deadlineMs: 20_000,
+      });
+      const summary = async () => (await getMarketplaceInvitationSummaries([id])).get(id);
+
+      // Pause after the real INSERT has committed, before the provider claim.
+      mocks.getSql.mockReturnValue(createPgSql(client, async () => {
+        expect(await pilotControl("pause")).toBe("paused");
+      }));
+      expect(await runWorker()).toMatchObject({ sent: 0, skipped: { delivery_outreach_paused: 1 } });
+      mocks.getSql.mockReturnValue(createPgSql(client));
+      expect(await pilotControl("resume")).toBe("resumed");
+      expect(await summary()).toMatchObject({ wave1Count: 1, totalCount: 1 });
+      expect(await runWorker()).toMatchObject({ sent: 0, attempted: 0 });
+      expect(mocks.sendMarketplaceGuestInvitationEmail).not.toHaveBeenCalled();
+
+      const expired = await client.query(`
+        update marketplace_quote_invitations set updated_at = now() - interval '6 minutes'
+         where quote_request_id = $1 and status = 'sending' and provider_claimed_at is null
+         returning id, dispatch_token
+      `, [id]);
+      expect(expired.rowCount).toBe(1);
+      const ready = await summary();
+      expect(ready).toMatchObject({ wave1Count: 0, totalCount: 0 });
+      expect(ready?.byProfile.has(profileId)).toBe(false);
+
+      mocks.sendMarketplaceGuestInvitationEmail.mockImplementationOnce(async () => {
+        const claimed = await client.query(`
+          update marketplace_quote_invitations set updated_at = now() - interval '6 minutes'
+           where id = $1 and status = 'pending' and provider_claimed_at is not null
+             and dispatch_token <> $2
+        `, [expired.rows[0].id, expired.rows[0].dispatch_token]);
+        expect(claimed.rowCount).toBe(1);
+        expect((await summary())?.byProfile.get(profileId)).toMatchObject({ status: "pending", blocking: true });
+        return { ok: true, providerMessageId: "recovered-invitation" };
+      });
+      expect(await runWorker()).toMatchObject({ sent: 1, wave1Sent: 1 });
+      expect(await runWorker()).toMatchObject({ sent: 0, attempted: 0 });
+      expect(mocks.sendMarketplaceGuestInvitationEmail).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMarketplaceGuestInvitationEmail.mock.calls[0][0].recipientEmail).toBe(providerEmail);
+    });
+
+    it("compares two companies' offers, selects exactly one and completes the winner's job and verified review", async () => {
+      await seedEligibleProvider(secondProvider);
+      expect(await pilotControl("pause")).toBe("paused");
+      const stored = await storeSyntheticQuote();
+      for (const provider of [primaryProvider, secondProvider]) {
+        expect(await pilotControl("allow", {
+          reference: stored.referenceId, profileId: provider.profileId,
+          recipientEmail: provider.recipientEmail, confirmOwnerApproval: "yes",
+        })).toBe("approved");
+      }
+      const approvals = await client.query(`
+        select new_value from admin_audit_logs where action = 'marketplace.pilot_recipient_approved'
+      `);
+      expect(approvals.rows).toHaveLength(2);
+      for (const provider of [primaryProvider, secondProvider]) {
+        expect(approvals.rows).toContainEqual({ new_value: {
+          reference_id: stored.referenceId, profile_id: provider.profileId, email: provider.recipientEmail,
+        } });
+      }
+      expect(await pilotControl("resume")).toBe("resumed");
+
+      const quoteRequestId = await mockWorkerMatch(stored.referenceId, [primaryProvider, secondProvider]);
 
       const worker = await processMarketplaceAutoWorker({
         baseUrl,
