@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
 
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
@@ -99,10 +100,6 @@ const transport = {
     let containerName = "";
     let client: Client | null = null;
 
-    async function applyMigration(path: string) {
-      await client!.query(readFileSync(new URL(path, import.meta.url), "utf8"));
-    }
-
     beforeAll(async () => {
       containerName = `proffera-pr946-scb-e2e-${process.pid}-${Date.now()}`;
       docker([
@@ -132,13 +129,7 @@ const transport = {
       }
       client = new Client({ connectionString });
       await client.connect();
-      await client.query("create table workspaces (id uuid primary key)");
-      await applyMigration("../db/migrations/20260809_0037_company_profile_engine_foundation.sql");
-      await applyMigration("../db/migrations/20260809_0038_company_profile_engine_provenance.sql");
-      await applyMigration("../db/migrations/20260810_0043_company_profile_discovery_queue.sql");
-      await applyMigration("../db/migrations/20260812_0044_company_directory_official_facts.sql");
-      await applyMigration("../db/migrations/20260813_0047_company_directory_discovery_primary_sni.sql");
-      await applyMigration("../db/migrations/20260819_0048_company_directory_scb_enrichment.sql");
+      await applyCanonicalProfferaMigrations(client);
     }, 120_000);
 
     afterAll(async () => {

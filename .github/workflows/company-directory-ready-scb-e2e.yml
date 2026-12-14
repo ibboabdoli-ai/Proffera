@@ -5,7 +5,9 @@ on:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
-      - "tests/company-directory-ready-scb-pipeline.integration.test.ts"
+      - "tests/company-directory-ready-scb-*.integration.test.ts"
+      - "tests/helpers/postgres-canonical-schema.ts"
+      - "db/migrations/*.sql"
       - "src/lib/company-directory-ready-scb-enrichment.ts"
       - "src/lib/company-directory-ready-auto-publish.ts"
       - "src/lib/company-directory-publication.ts"
@@ -40,4 +42,4 @@ jobs:
         env:
           PROFFERA_POSTGRES_INTEGRATION: "1"
           SCB_COMPANY_REGISTRY_ENABLED: "false"
-        run: npx vitest run tests/company-directory-ready-scb-pipeline.integration.test.ts --reporter=verbose
+        run: npx vitest run tests/company-directory-ready-scb-*.integration.test.ts --reporter=verbose

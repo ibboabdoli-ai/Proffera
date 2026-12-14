@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
 
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
@@ -27,9 +28,7 @@ vi.mock("@/lib/company-directory-authority-cache", () => ({
 import { enrichReadyCompanyDirectoryScbBatch } from "@/lib/company-directory-ready-scb-enrichment";
 import { autoPublishReadyHighConfidenceCompanyDirectoryBatch } from "@/lib/company-directory-ready-auto-publish";
 
-const ACTIVE = process.env.PROFFERA_POSTGRES_INTEGRATION === "1"
-  || (process.env.GITHUB_ACTIONS === "true"
-    && process.env.GITHUB_HEAD_REF === "work/proffera-ready-scb-controlled-20261017");
+const ACTIVE = process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
 const TEST_ORGS = Array.from({ length: 5 }, (_, index) => `9999946${String(index + 1).padStart(3, "0")}`);
 const CASES = ["safe-stockholm", "safe-sodertalje", "outside-pilot", "name-conflict", "ambiguous-workplaces"] as const;
 
@@ -114,16 +113,7 @@ function docker(args: string[]) {
       }
       if (!client) throw new Error("Isolated PostgreSQL never became ready");
 
-      await client.query("create table workspaces (id uuid primary key)");
-      for (const migration of [
-        "../db/migrations/20260809_0037_company_profile_engine_foundation.sql",
-        "../db/migrations/20260809_0038_company_profile_engine_provenance.sql",
-        "../db/migrations/20260810_0043_company_profile_discovery_queue.sql",
-        "../db/migrations/20260812_0044_company_directory_official_facts.sql",
-        "../db/migrations/20260819_0048_company_directory_scb_enrichment.sql",
-      ]) {
-        await client.query(readFileSync(new URL(migration, import.meta.url), "utf8"));
-      }
+      await applyCanonicalProfferaMigrations(client);
 
       // All five company and official-facts records are synthetic. None may
       // ever be used to call the live SCB registry.
@@ -233,9 +223,8 @@ function docker(args: string[]) {
       const result = await autoPublishReadyHighConfidenceCompanyDirectoryBatch(10);
       expect(result.errors).toBe(0);
       expect(result.published).toBe(2);
-      // The DB trigger may transition queue rows before explicit queue reconciliation.
-      // Assert the persisted queue state below, not a particular update count.
-      expect(result.queueSynced).toBeGreaterThanOrEqual(0);
+      // The profile trigger has already synchronized both queue rows.
+      expect(result.queueSynced).toBe(0);
 
       const rows = await client!.query(`
         select p.organization_number, p.publication_status, queue.state as queue_state

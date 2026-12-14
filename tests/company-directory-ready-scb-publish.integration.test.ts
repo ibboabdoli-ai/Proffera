@@ -4,6 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
+
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
   createTransport: vi.fn(),
@@ -31,9 +33,7 @@ import { enrichReadyCompanyDirectoryScbBatch } from "../src/lib/company-director
 import { autoPublishReadyHighConfidenceCompanyDirectoryBatch } from "../src/lib/company-directory-ready-auto-publish";
 import { publishCompanyDirectoryProfileIfSafe } from "../src/lib/company-directory-publication";
 
-const RUN_POSTGRES_INTEGRATION =
-  process.env.GITHUB_ACTIONS === "true"
-  || process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
+const RUN_POSTGRES_INTEGRATION = process.env.PROFFERA_POSTGRES_INTEGRATION === "1";
 
 const CASES = [
   { n: 1, organizationNumber: "9999946001", city: "Stockholm", scbName: "QA946 Elektriker Test 1 AB", error: false, expected: "published" },
@@ -89,54 +89,7 @@ function postgresSql(client: Client) {
       }
       client = new Client({ connectionString });
       await client.connect();
-      await client.query(`
-        create table company_directory_profiles (
-          id uuid primary key,
-          country_code text not null default 'SE',
-          organization_number text not null unique,
-          organization_kind text not null default 'juridical_person',
-          legal_name text not null, display_name text not null, public_slug text not null,
-          category_slug text not null, primary_sni_code text not null,
-          activity_description text not null, address_line1 text not null,
-          postal_code text not null, city text not null, municipality text not null,
-          publication_status text not null default 'ready', is_active boolean not null default true,
-          privacy_blocked boolean not null default false, auto_public_eligible boolean not null default true,
-          claimed_workspace_id uuid, last_synced_at timestamptz not null,
-          updated_at timestamptz not null, published_at timestamptz
-        );
-        create table company_directory_official_facts (
-          profile_id uuid primary key,
-          source_payload_hash text not null,
-          registered_names jsonb not null default '[]'::jsonb,
-          sni_codes jsonb not null default '[]'::jsonb,
-          last_synced_at timestamptz not null,
-          updated_at timestamptz not null default now(),
-          deregistration_date date, advertising_blocked boolean not null default false,
-          ongoing_procedures jsonb not null default '[]'::jsonb
-        );
-        create table company_directory_scb_enrichment (
-          profile_id uuid primary key, organization_number text not null,
-          observed_company_name text not null, phone text not null, email text not null,
-          postal_address jsonb not null, municipality text not null,
-          sni_codes jsonb not null, workplaces jsonb not null,
-          provenance jsonb not null, conflicts jsonb not null,
-          source_payload_hash text not null,
-          last_synced_at timestamptz not null, updated_at timestamptz not null
-        );
-        create table company_directory_field_sources (
-          profile_id uuid not null, field_name text not null, source_name text not null,
-          source_record_id text not null, source_url text not null,
-          value_hash text not null, confidence integer not null, observed_at timestamptz not null,
-          unique(profile_id, field_name, source_name, value_hash)
-        );
-        create table company_directory_discovery_queue (
-          id uuid primary key default gen_random_uuid(),
-          profile_id uuid, country_code text not null default 'SE',
-          organization_number text not null, state text not null,
-          verified_at timestamptz, locked_at timestamptz, lock_token uuid,
-          last_error text not null default '', next_attempt_at timestamptz not null default now()
-        );
-      `);
+      await applyCanonicalProfferaMigrations(client);
     }, 120_000);
 
     afterAll(async () => {
@@ -161,21 +114,22 @@ function postgresSql(client: Client) {
           insert into company_directory_profiles (
             id, organization_number, legal_name, display_name, public_slug,
             category_slug, primary_sni_code, activity_description, address_line1,
-            postal_code, city, municipality, last_synced_at, updated_at
+            postal_code, city, municipality, organization_kind, publication_status,
+            is_active, auto_public_eligible, quality_score, last_synced_at, updated_at
           ) values ($1,$2,$3,$3,$4,'elektriker','43.210','Elinstallation och service',
-                    'Registered QA Street 1','111 11','Stockholm','Stockholm',
-                    now() - interval '1 minute', now() - interval '1 minute')
+                    'Registered QA Street 1','111 11','Stockholm','Stockholm','juridical_person',
+                    'ready',true,true,95,now() - interval '1 minute', now() - interval '1 minute')
         `, [id, company.organizationNumber, name, `qa946-elektriker-${company.n}`]);
         await client.query(`
           insert into company_directory_official_facts (
-            profile_id,source_payload_hash,registered_names,sni_codes,last_synced_at
-          ) values ($1,$2,$3::jsonb,$4::jsonb,now())
+            profile_id,source_payload_hash,registered_names,sni_codes,last_synced_at,advertising_blocked
+          ) values ($1,$2,$3::jsonb,$4::jsonb,now(),false)
         `, [id, `synthetic-facts-${company.n}`,
           JSON.stringify([{ name, typeCode: "FORETAGSNAMN" }]),
           JSON.stringify([{ code: "43.210", label: "Elinstallationer" }])]);
         await client.query(`
-          insert into company_directory_discovery_queue (profile_id,organization_number,state)
-          values ($1,$2,'ready')
+          insert into company_directory_discovery_queue (profile_id,organization_number,provider,state)
+          values ($1,$2,'qa_fixture_pr946','ready')
         `, [id, company.organizationNumber]);
       }
 
@@ -228,7 +182,7 @@ function postgresSql(client: Client) {
 
       // The actual Ready worker uses the same SQL protection used in Production.
       const published = await autoPublishReadyHighConfidenceCompanyDirectoryBatch(5);
-      expect(published).toMatchObject({ published: 2, queueSynced: 2, errors: 0 });
+      expect(published).toMatchObject({ published: 2, queueSynced: 0, errors: 0 });
       expect(mocks.invalidatePublic).toHaveBeenCalledTimes(2);
 
       const final = await client.query<{organization_number:string;publication_status:string;queue_state:string}>(
