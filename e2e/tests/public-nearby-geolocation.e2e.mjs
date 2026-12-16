@@ -106,4 +106,62 @@ test.describe("on-demand private location search", () => {
     await expect(page.getByLabel("Din adress")).toHaveValue("Storgatan 5, 151 72 Södertälje");
     expect(new URL(page.url()).pathname).toBe("/");
   });
+
+  test.describe("mobile address fallback", () => {
+    test.use({ viewport: { width: 375, height: 812 }, userAgent: "Mozilla/5.0 (iPhone) Instagram" });
+
+    for (const [code, message] of [
+      [2, "Din position kunde inte fastställas"],
+      [3, "Det tog för lång tid"],
+      [null, "Din webbläsare stöder inte platsdelning"],
+    ]) {
+      test("offers manual entry when " + message, async ({ page }) => {
+        await page.addInitScript((code) => {
+          window.attempts = 0;
+          Object.defineProperty(navigator, "geolocation", {
+            configurable: true,
+            value: code === null ? undefined : {
+              getCurrentPosition(_success, error) {
+                window.attempts += 1;
+                error({ code });
+              },
+            },
+          });
+        }, code);
+        await page.goto("/");
+        await page.getByLabel("Tjänst").fill("Flytt & transport");
+        await page.getByRole("button", { name: "Nära mig" }).click();
+        const status = page.locator('p[role="status"]');
+        await expect(status).toContainText(message);
+        await expect(status).toContainText("Safari");
+        expect(await page.evaluate(() => window.attempts)).toBe(code === null ? 0 : 2);
+        await page.getByRole("button", { name: "Ange adress manuellt" }).click();
+        const address = page.getByLabel("Din adress");
+        await expect(address).toBeFocused();
+        await expect(address).toBeEmpty();
+        await address.fill("123 45");
+        await page.getByRole("button", { name: "Sök företag", exact: true }).click();
+        await expect(status).toContainText("Ange en fullständig adress");
+        await expect(page.getByLabel("Tjänst")).toHaveValue("Flytt & transport");
+        await expect(page.locator('select[name="radius"]')).toHaveValue("10");
+      });
+    }
+
+    test("manual edits supersede a late geolocation callback", async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "geolocation", {
+          configurable: true,
+          value: { getCurrentPosition(success) { window.sendPosition = success; } },
+        });
+      });
+      await page.goto("/en");
+      await page.getByLabel("Service").fill("Moving help");
+      await page.getByRole("button", { name: "Near me" }).click();
+      await page.getByLabel("Your address").fill("Testgatan 1, 123 45 Teststad");
+      await page.evaluate(() => window.sendPosition({ coords: { latitude: 59, longitude: 18 } }));
+      await expect(page.getByRole("button", { name: "Find businesses", exact: true })).toBeEnabled();
+      await expect(page.locator('p[role="status"]')).toHaveCount(0);
+      await expect(page.getByLabel("Your address")).toHaveValue("Testgatan 1, 123 45 Teststad");
+    });
+  });
 });

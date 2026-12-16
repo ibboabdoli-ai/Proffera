@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, ChevronDown, MapPin, Navigation, Search } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import {
   searchPublicDirectoryAddressAction,
@@ -30,6 +30,13 @@ export function PublicDirectorySearchForm({
   layout?: "default" | "hero" | "home";
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const addressRef = useRef<HTMLInputElement>(null);
+  const locationTimer = useRef<number | null>(null);
+  const [showManual, setShowManual] = useState(false);
+  useEffect(() => () => {
+    window.clearTimeout(locationTimer.current ?? undefined);
+    locationTimer.current = null;
+  }, []);
   const t = directoryCopy[locale];
   const [radiusKm, setRadiusKm] = useState(() => {
     const parsed = Number(radius);
@@ -44,12 +51,23 @@ export function PublicDirectorySearchForm({
     ? { service: "T.ex. elektriker eller målare", address: "Gata, postnummer och ort", submit: "Sök företag" }
     : { service: "E.g. electrician or painter", address: "Street, postcode and town", submit: "Find businesses" };
 
-  const permissionDeniedMessage = locale === "sv"
-    ? "Platsåtkomst är blockerad. Tillåt plats för proffera.se i webbläsarens eller telefonens inställningar och försök igen."
-    : "Location access is blocked. Allow location for proffera.se in your browser or phone settings and try again.";
-  const positionUnavailableMessage = locale === "sv"
-    ? "Din position kunde inte fastställas. Kontrollera platstjänsterna eller ange en adress."
-    : "Your location could not be determined. Check location services or enter an address.";
+  const geo = locale === "sv"
+    ? {
+        denied: "Platsåtkomst är blockerad.",
+        unavailable: "Din position kunde inte fastställas.",
+        timeout: "Det tog för lång tid att hämta din position.",
+        manual: "Ange adress manuellt",
+        format: "Skriv gata och nummer, postnummer och ort.",
+        safari: "På iPhone kan du också öppna sidan i Safari och prova igen.",
+      }
+    : {
+        denied: "Location access is blocked.",
+        unavailable: "Your location could not be determined.",
+        timeout: "Getting your location took too long.",
+        manual: "Enter address manually",
+        format: "Enter street and number, postcode and town.",
+        safari: "On iPhone, you can also open this page in Safari and try again.",
+      };
   const retryingLocationMessage = locale === "sv"
     ? "Första försöket misslyckades. Försöker hämta en noggrannare position…"
     : "The first attempt failed. Trying to get a more accurate location…";
@@ -64,6 +82,7 @@ export function PublicDirectorySearchForm({
   async function submitAddressSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
+    setShowManual(false);
     const formData = new FormData(event.currentTarget);
     if (!validService(formData)) {
       setStatus(t.serviceRequired);
@@ -109,34 +128,72 @@ export function PublicDirectorySearchForm({
       setStatus(t.serviceRequired);
       return;
     }
-    if (!navigator.geolocation) {
-      setStatus(t.noGeo);
-      return;
-    }
     setNearbyLoading(true);
+    setShowManual(false);
     setStatus(t.locating);
 
+    // Permission prompts and embedded browsers may never deliver either callback.
+    const timer = window.setTimeout(() => fail(geo.timeout), 35000);
+    locationTimer.current = timer;
+
+    function finish() {
+      if (locationTimer.current !== timer) return false;
+      window.clearTimeout(timer);
+      locationTimer.current = null;
+      setNearbyLoading(false);
+      return true;
+    }
+
+    function fail(message: string) {
+      if (!finish()) return;
+      const instagramIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) && /Instagram/i.test(navigator.userAgent);
+      setStatus([message, geo.format, instagramIOS ? geo.safari : ""].join(" ").trim());
+      setShowManual(true);
+    }
+
     const handlePosition = (position: GeolocationPosition) => {
+      if (!finish()) return;
+      setPending(true);
       formData.set("locale", locale);
       formData.set("radius", String(radiusKm));
       formData.set("nearbyCoordinates", [position.coords.latitude, position.coords.longitude].join(","));
       setStatus(t.found);
       void searchPublicDirectoryNearbyAction(formData)
         .catch(() => setStatus(submitError))
-        .finally(() => setNearbyLoading(false));
+        .finally(() => setPending(false));
     };
-    const handleFinalError = (error: GeolocationPositionError) => {
-      setNearbyLoading(false);
-      setStatus(error.code === error.PERMISSION_DENIED ? permissionDeniedMessage : positionUnavailableMessage);
-    };
-    navigator.geolocation.getCurrentPosition(handlePosition, (error) => {
-      if (error.code === error.PERMISSION_DENIED) {
-        handleFinalError(error);
-        return;
+
+    function requestPosition(accurate: boolean) {
+      try {
+        if (!navigator.geolocation?.getCurrentPosition) {
+          fail(t.noGeo);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(handlePosition, (error) => {
+          if (locationTimer.current !== timer) return;
+          if (error.code === 1) {
+            fail(geo.denied);
+          } else if (!accurate) {
+            setStatus(retryingLocationMessage);
+            requestPosition(true);
+          } else {
+            fail(error.code === 3 ? geo.timeout : geo.unavailable);
+          }
+        }, accurate ? ACCURATE_GEOLOCATION_OPTIONS : FAST_GEOLOCATION_OPTIONS);
+      } catch {
+        fail(geo.unavailable);
       }
-      setStatus(retryingLocationMessage);
-      navigator.geolocation.getCurrentPosition(handlePosition, handleFinalError, ACCURATE_GEOLOCATION_OPTIONS);
-    }, FAST_GEOLOCATION_OPTIONS);
+    }
+    requestPosition(false);
+  }
+
+  function onSearchEdit() {
+    // An edit supersedes any pending device request and its captured form values.
+    window.clearTimeout(locationTimer.current ?? undefined);
+    locationTimer.current = null;
+    setNearbyLoading(false);
+    setShowManual(false);
+    setStatus("");
   }
 
   // Override the global font reset so iOS doesn't zoom into an inherited 14px field.
@@ -145,7 +202,7 @@ export function PublicDirectorySearchForm({
 
   return (
     <div>
-      <form ref={formRef} method="post" onSubmit={(event) => { void submitAddressSearch(event); }}
+      <form ref={formRef} method="post" onChange={onSearchEdit} onSubmit={(event) => { void submitAddressSearch(event); }}
         className={isHero
           ? undefined
           : "grid gap-3 rounded-panel border border-line bg-surface p-3 text-ink shadow-sm lg:grid-cols-2"}
@@ -165,7 +222,7 @@ export function PublicDirectorySearchForm({
           <span>{t.location}</span>
           <div className={isHero ? undefined : "relative"}>
             <MapPin aria-hidden="true" className={isHero ? undefined : "pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"} />
-            <input name="address" type="text" maxLength={180} autoComplete="street-address"
+            <input ref={addressRef} name="address" type="text" maxLength={180} autoComplete="street-address"
               placeholder={nearbyOriginActive ? t.currentPosition : isHero ? heroCopy.address : t.locationPlaceholder} className={isHero ? undefined : inputStyle + " pl-11"} />
           </div>
           <span className={isHero ? "sr-only" : "text-xs font-normal text-muted"}>{t.addressHelp}</span>
@@ -215,6 +272,12 @@ export function PublicDirectorySearchForm({
         )}
       </form>
       {status ? <p role="status" className={"mt-2 px-1 text-sm font-semibold " + (tone === "light" || layout !== "default" ? "text-muted" : "text-white/75")}>{status}</p> : null}
+      {showManual ? (
+        <button type="button" className="min-h-12 px-2 text-base font-semibold underline"
+          onClick={() => addressRef.current?.focus()}>
+          {geo.manual}
+        </button>
+      ) : null}
     </div>
   );
 }
