@@ -126,8 +126,9 @@ export function BookingRequestForm({ action, slug, services, bookingHours, busyB
   const isWindowCleaning = isPrimeView && selectedService?.name.toLowerCase().includes("window cleaning");
 
   useEffect(() => {
+    if (variant !== "salon") return;
     if (!weekDates.includes(date)) { setDate(weekDates[0]); setTime(""); setAssignedStaffId(""); }
-  }, [date, weekDates]);
+  }, [date, variant, weekDates]);
 
   const slotsForStaff = useCallback((member: BookingStaff, targetDate: string, service: BookingService) => {
     const hours = member.schedules.find((item) => item.weekday === weekdayForDate(targetDate));
