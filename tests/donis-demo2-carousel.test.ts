@@ -63,6 +63,35 @@ describe("Doni’s rotating menu", () => {
     }
   });
 
+  it("keeps the overhead plate tied to the dish ID and overrides only that plate", () => {
+    const site = fixture();
+    const dish = site.dishes[0];
+    dish.id = "7f630992-bc8f-44f7-8ba3-79b3a5db6002";
+    const plate = "/donis-plates/dish-2.webp";
+    const [carousel, cards] = render(site).split("</section>");
+    expect(carousel).toContain(plate);
+    expect(cards).not.toContain("/donis-plates/");
+    expect(cards).toContain(`/gallery/${dish.image!.id}`);
+
+    dish.carouselImage = site.dishes[7].image;
+    const saved = restaurantSiteSchema.parse(JSON.parse(JSON.stringify(site)));
+    const [custom, normal] = render(saved).split("</section>");
+    expect(custom).toContain(`/gallery/${dish.carouselImage!.id}`);
+    expect(custom).not.toContain(plate);
+    expect(normal).toEqual(cards);
+    saved.dishes[0].carouselImage = null;
+    expect(render(saved)).toContain(plate);
+  });
+
+  it("keeps a hidden dish's rotating photo out of the public gallery", () => {
+    const site = fixture();
+    const photo = { id: "c9787531-4ce0-4bfc-a10a-7baf7dd15949", alt };
+    site.dishes[0].carouselImage = photo;
+    site.dishes[0].hidden = true;
+    site.media.gallery = [{ ...photo, sortOrder: 0, kind: "food" }];
+    expect(JSON.stringify(projectPublicRestaurantSite(site))).not.toContain(photo.id);
+  });
+
   it("derives country choices from edited names and preserves names without a prefix", () => {
     const site = fixture();
     site.dishes[0].name = "SVERIGE – Ny rätt";

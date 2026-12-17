@@ -30,6 +30,7 @@ import {
   DONIS_LUXURY_FALLBACK_IMAGES,
   DONIS_LUXURY_FALLBACK_SITE,
 } from "@/lib/donis-luxury-fallback";
+import { defaultPlatePhotos, EUROPE_CATEGORY_ID } from "@/lib/donis-rotating-menu";
 import type { RestaurantSite } from "@/lib/restaurant-site-schema";
 
 import { DishCarousel } from "./dish-carousel";
@@ -240,9 +241,6 @@ function getDishName(dish: Dish, lang: Lang) {
   return dish.name;
 }
 
-// Stable ID of the owner-managed Europe category, independent of its label.
-const EUROPE_CATEGORY_ID = "7f630992-bc8f-44f7-8ba3-79b3a5db6000";
-
 function DishTitle({ name }: { name: string }) {
   const prefix = name.match(/^([\p{Lu} ]+) – (.+)$/u);
   return (
@@ -417,6 +415,12 @@ export function DonisTrattoriaLuxuryExperience({
     description: dish.description[lang],
     photo: dish.image ? displayImages[dish.image.id] || null : null,
   });
+
+  const carouselDish = (dish: Dish) => {
+    const card = menuDish(dish);
+    const custom = dish.carouselImage && displayImages[dish.carouselImage.id];
+    return { ...card, photo: custom || defaultPlatePhotos[dish.id] || card.photo };
+  };
 
   const activeCategoryId =
     selectedCategoryId &&
@@ -1005,7 +1009,7 @@ export function DonisTrattoriaLuxuryExperience({
           </Reveal>
 
           {rotatingDishes.length > 1 && (
-            <DishCarousel lang={lang} dishes={rotatingDishes.map(menuDish)} />
+            <DishCarousel lang={lang} dishes={rotatingDishes.map(carouselDish)} />
           )}
 
           {categories.length > 0 ? (
