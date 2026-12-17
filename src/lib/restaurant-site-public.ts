@@ -17,7 +17,7 @@ export function projectPublicRestaurantSite(
   // is not exposed through a different public surface.
   const dishImageIds = new Set(
     site.dishes
-      .map((dish) => dish.image?.id)
+      .flatMap((dish) => [dish.image?.id, dish.carouselImage?.id])
       .filter((id): id is string => Boolean(id)),
   );
 

@@ -30,7 +30,10 @@ import {
   DONIS_LUXURY_FALLBACK_IMAGES,
   DONIS_LUXURY_FALLBACK_SITE,
 } from "@/lib/donis-luxury-fallback";
+import { defaultPlatePhotos, EUROPE_CATEGORY_ID } from "@/lib/donis-rotating-menu";
 import type { RestaurantSite } from "@/lib/restaurant-site-schema";
+
+import { DishCarousel } from "./dish-carousel";
 
 type Lang = "sv" | "en";
 type Dish = RestaurantSite["dishes"][number];
@@ -399,6 +402,25 @@ export function DonisTrattoriaLuxuryExperience({
         !category.hidden && dishesByCategory(category.id).length > 0,
     )
     .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const rotatingDishes =
+    site && site.showRotatingMenu !== false &&
+    categories.some((category) => category.id === EUROPE_CATEGORY_ID)
+      ? dishesByCategory(EUROPE_CATEGORY_ID)
+      : [];
+
+  const menuDish = (dish: Dish) => ({
+    id: dish.id,
+    name: getDishName(dish, lang),
+    description: dish.description[lang],
+    photo: dish.image ? displayImages[dish.image.id] || null : null,
+  });
+
+  const carouselDish = (dish: Dish) => {
+    const card = menuDish(dish);
+    const custom = dish.carouselImage && displayImages[dish.carouselImage.id];
+    return { ...card, photo: custom || defaultPlatePhotos[dish.id] || card.photo };
+  };
 
   const activeCategoryId =
     selectedCategoryId &&
@@ -825,6 +847,12 @@ export function DonisTrattoriaLuxuryExperience({
         </div>
       </section>
 
+      {rotatingDishes.length > 1 && (
+        <div className="px-4 sm:px-8 lg:px-12">
+          <DishCarousel lang={lang} dishes={rotatingDishes.map(carouselDish)} />
+        </div>
+      )}
+
       {featured.length > 0 && (
         <section className="relative border-b border-white/10 bg-[#0a0c0a] px-4 py-12 sm:px-8 lg:px-12">
           <div className="mx-auto max-w-[1460px]">
@@ -1019,10 +1047,7 @@ export function DonisTrattoriaLuxuryExperience({
 
               <div className="mt-7 flex flex-wrap justify-center gap-5">
                 {activeDishes.map((dish) => {
-                  const dishImage =
-                    dish.image && displayImages[dish.image.id]
-                      ? displayImages[dish.image.id]
-                      : null;
+                  const { name, description, photo: dishImage } = menuDish(dish);
                   const price = formatPrice(dish);
                   return (
                     <Reveal
@@ -1046,15 +1071,15 @@ export function DonisTrattoriaLuxuryExperience({
                         )}
                         <div className="flex flex-1 flex-col p-5">
                           <div className="flex items-start justify-between gap-4">
-                            <DishTitle name={getDishName(dish, lang)} />
+                            <DishTitle name={name} />
                             {price && (
                               <span className="shrink-0 text-sm font-black text-[#deb45f]">
                                 {price}
                               </span>
                             )}
                           </div>
-                          {dish.description[lang] && (
-                            <DishDescription text={dish.description[lang]} />
+                          {description && (
+                            <DishDescription text={description} />
                           )}
                         </div>
                       </article>
