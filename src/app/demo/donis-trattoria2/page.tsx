@@ -68,5 +68,5 @@ export const dynamic = "force-dynamic";
 export default async function DonisTrattoriaDemo2Page() {
   const { site, images } = await getDemo2Data();
 
-  return <DonisTrattoriaLuxuryExperience site={site} images={images} />;
+  return <DonisTrattoriaLuxuryExperience site={site} images={images} showDishCarousel />;
 }

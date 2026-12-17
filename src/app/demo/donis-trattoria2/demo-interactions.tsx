@@ -32,6 +32,8 @@ import {
 } from "@/lib/donis-luxury-fallback";
 import type { RestaurantSite } from "@/lib/restaurant-site-schema";
 
+import { DishCarousel } from "./dish-carousel";
+
 type Lang = "sv" | "en";
 type Dish = RestaurantSite["dishes"][number];
 type GalleryKind = RestaurantSite["media"]["gallery"][number]["kind"];
@@ -282,10 +284,12 @@ export function DonisTrattoriaLuxuryExperience({
   site,
   images = {},
   initialLang = "sv",
+  showDishCarousel = false,
 }: {
   site: RestaurantSite | null;
   images?: Record<string, string>;
   initialLang?: Lang;
+  showDishCarousel?: boolean;
 }) {
   const [lang, setLang] = useState<Lang>(initialLang);
   const mobileMenu = useRef<HTMLDialogElement>(null);
@@ -985,6 +989,19 @@ export function DonisTrattoriaLuxuryExperience({
               )}
             </div>
           </Reveal>
+
+          {showDishCarousel && (
+            <DishCarousel
+              lang={lang}
+              dishes={categories.flatMap((category) =>
+                dishesByCategory(category.id).map((dish) => ({
+                  id: dish.id,
+                  name: getDishName(dish, lang),
+                  photo: dish.image ? displayImages[dish.image.id] || null : null,
+                })),
+              )}
+            />
+          )}
 
           {categories.length > 0 ? (
             <>
