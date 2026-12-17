@@ -42,15 +42,27 @@ function render(site: RestaurantSite | null, initialLang: "sv" | "en" = "sv") {
   const html = renderToStaticMarkup(createElement(DonisTrattoriaLuxuryExperience, {
     site: site && projectPublicRestaurantSite(site), initialLang, images,
   }));
-  return html.split('id="meny"')[1].split("</section>").slice(0, 2).join("</section>");
+  const sections = html.split("</section>");
+  const carousel = sections.find((part) => part.includes("data-tone=")) ?? "";
+  const cards = sections.find((part) => part.includes('id="meny"'))!;
+  return { html, sections, carousel, cards };
 }
 
 describe("Doni’s rotating menu", () => {
+  it("places one carousel immediately after the hero and leaves the menu anchor and cards alone", () => {
+    const site = fixture();
+    const { html, sections, carousel, cards } = render(site);
+    expect(sections[0]).toContain('id="top"');
+    expect(sections[0]).toContain('href="#meny"');
+    expect(sections[1]).toBe(carousel);
+    expect(html.match(/data-tone=/g)).toHaveLength(1);
+    expect(cards).toBe(render({ ...site, showRotatingMenu: false }).cards);
+  });
+
   it("uses the owner category ID, localized content and exact card URL by default", () => {
     const site = fixture();
     for (const lang of ["sv", "en"] as const) {
-      const html = render(site, lang);
-      const [carousel, cards] = html.split("</section>");
+      const { carousel, cards } = render(site, lang);
       const dish = site.dishes[0];
       expect(carousel).toContain(lang === "sv" ? "01 av 07" : "01 of 07");
       expect(carousel.match(/data-position=/g)).toHaveLength(3);
@@ -68,19 +80,19 @@ describe("Doni’s rotating menu", () => {
     const dish = site.dishes[0];
     dish.id = "7f630992-bc8f-44f7-8ba3-79b3a5db6002";
     const plate = "/donis-plates/dish-2.webp";
-    const [carousel, cards] = render(site).split("</section>");
+    const { carousel, cards } = render(site);
     expect(carousel).toContain(plate);
     expect(cards).not.toContain("/donis-plates/");
     expect(cards).toContain(`/gallery/${dish.image!.id}`);
 
     dish.carouselImage = site.dishes[7].image;
     const saved = restaurantSiteSchema.parse(JSON.parse(JSON.stringify(site)));
-    const [custom, normal] = render(saved).split("</section>");
+    const { carousel: custom, cards: normal } = render(saved);
     expect(custom).toContain(`/gallery/${dish.carouselImage!.id}`);
     expect(custom).not.toContain(plate);
     expect(normal).toEqual(cards);
     saved.dishes[0].carouselImage = null;
-    expect(render(saved)).toContain(plate);
+    expect(render(saved).carousel).toContain(plate);
   });
 
   it("keeps a hidden dish's rotating photo out of the public gallery", () => {
@@ -96,8 +108,8 @@ describe("Doni’s rotating menu", () => {
     const site = fixture();
     site.dishes[0].name = "SVERIGE – Ny rätt";
     site.dishes[0].nameEn = "SWEDEN – Renamed dish";
-    const sv = render(site).split("</section>")[0];
-    const en = render(site, "en").split("</section>")[0];
+    const sv = render(site).carousel;
+    const en = render(site, "en").carousel;
     expect(sv).toContain(">Sverige</button>");
     expect(sv).toContain(">Ny rätt</h4>");
     expect(en).toContain(">Sweden</button>");
@@ -111,9 +123,9 @@ describe("Doni’s rotating menu", () => {
     const saved = restaurantSiteSchema.parse({ ...fixture(), showRotatingMenu: false });
     const published = restaurantSiteSchema.parse(JSON.parse(JSON.stringify(saved)));
     expect(published.showRotatingMenu).toBe(false);
-    expect(render(published)).not.toContain("Upptäck menyn");
-    expect(render(published).match(/<article/g)).toHaveLength(7);
-    expect(render({ ...published, showRotatingMenu: true })).toContain("Upptäck menyn");
+    expect(render(published).carousel).toBe("");
+    expect(render(published).cards.match(/<article/g)).toHaveLength(7);
+    expect(render({ ...published, showRotatingMenu: true }).carousel).toContain("Upptäck menyn");
   });
 
   it("excludes hidden, archived and removed dishes, hidden categories and fallback content", () => {
@@ -121,11 +133,11 @@ describe("Doni’s rotating menu", () => {
     site.dishes[0].hidden = true;
     site.dishes[1].archived = true;
     site.dishes.splice(2, 1);
-    const carousel = render(site).split("</section>")[0];
+    const carousel = render(site).carousel;
     expect(carousel).toContain("01 av 04");
     expect(carousel).toContain("Rätt 3");
     site.categories[0].hidden = true;
-    expect(render(site)).not.toContain("Upptäck menyn");
-    expect(render(null)).not.toContain("Upptäck menyn");
+    expect(render(site).carousel).toBe("");
+    expect(render(null).carousel).toBe("");
   });
 });
