@@ -847,6 +847,12 @@ export function DonisTrattoriaLuxuryExperience({
         </div>
       </section>
 
+      {rotatingDishes.length > 1 && (
+        <div className="px-4 sm:px-8 lg:px-12">
+          <DishCarousel lang={lang} dishes={rotatingDishes.map(carouselDish)} />
+        </div>
+      )}
+
       {featured.length > 0 && (
         <section className="relative border-b border-white/10 bg-[#0a0c0a] px-4 py-12 sm:px-8 lg:px-12">
           <div className="mx-auto max-w-[1460px]">
@@ -1007,10 +1013,6 @@ export function DonisTrattoriaLuxuryExperience({
               )}
             </div>
           </Reveal>
-
-          {rotatingDishes.length > 1 && (
-            <DishCarousel lang={lang} dishes={rotatingDishes.map(carouselDish)} />
-          )}
 
           {categories.length > 0 ? (
             <>
