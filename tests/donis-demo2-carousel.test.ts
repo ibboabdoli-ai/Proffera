@@ -1,0 +1,87 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { DonisTrattoriaLuxuryExperience } from "../src/app/demo/donis-trattoria2/demo-interactions";
+import { projectPublicRestaurantSite } from "../src/lib/restaurant-site-public";
+import {
+  emptyRestaurantSite,
+  restaurantSiteSchema,
+  type RestaurantSite,
+} from "../src/lib/restaurant-site-schema";
+
+const europe = "7f630992-bc8f-44f7-8ba3-79b3a5db6000";
+const other = "ff5c5b83-2f53-4a14-85b9-a5b1ca19d9ea";
+const alt = { sv: "Foto", en: "Photo" };
+
+function fixture(): RestaurantSite {
+  return {
+    ...emptyRestaurantSite,
+    categories: [
+      { id: europe, name: { sv: "Ny rubrik", en: "Renamed" }, sortOrder: 0, hidden: false },
+      { id: other, name: { sv: "Europa", en: "Europe" }, sortOrder: 1, hidden: false },
+    ],
+    dishes: Array.from({ length: 8 }, (_, i) => ({
+      id: `3adbe89c-f4da-4337-92bd-00000000000${i}`,
+      categoryId: i === 7 ? other : europe,
+      name: `Rätt ${i}`,
+      nameEn: `Dish ${i}`,
+      description: { sv: `Beskrivning ${i}`, en: `Description ${i}` },
+      image: { id: `ca14d927-7a82-4463-8db6-00000000000${i}`, alt },
+      priceOre: null,
+      sortOrder: i,
+      hidden: false,
+      archived: false,
+    })),
+  };
+}
+
+function render(site: RestaurantSite | null, initialLang: "sv" | "en" = "sv") {
+  const images = Object.fromEntries(
+    site?.dishes.map(({ image }) => [image!.id, `/gallery/${image!.id}`]) ?? [],
+  );
+  const html = renderToStaticMarkup(createElement(DonisTrattoriaLuxuryExperience, {
+    site: site && projectPublicRestaurantSite(site), initialLang, images,
+  }));
+  return html.split('id="meny"')[1].split("</section>").slice(0, 2).join("</section>");
+}
+
+describe("Doni’s rotating menu", () => {
+  it("uses the owner category ID, localized content and exact card URL by default", () => {
+    const site = fixture();
+    for (const lang of ["sv", "en"] as const) {
+      const html = render(site, lang);
+      const [carousel, cards] = html.split("</section>");
+      const dish = site.dishes[0];
+      expect(carousel).toContain("1 / 7");
+      expect(carousel.match(/data-position=/g)).toHaveLength(3);
+      for (const part of [carousel, cards]) {
+        expect(part).toContain(lang === "sv" ? dish.name : dish.nameEn);
+        expect(part).toContain(dish.description[lang]);
+        expect(part).toContain(`src="/gallery/${dish.image!.id}"`);
+      }
+      expect(cards.match(/<article/g)).toHaveLength(7);
+    }
+  });
+
+  it("round-trips an explicit off setting without hiding the menu", () => {
+    const saved = restaurantSiteSchema.parse({ ...fixture(), showRotatingMenu: false });
+    const published = restaurantSiteSchema.parse(JSON.parse(JSON.stringify(saved)));
+    expect(published.showRotatingMenu).toBe(false);
+    expect(render(published)).not.toContain("Upptäck menyn");
+    expect(render(published).match(/<article/g)).toHaveLength(7);
+    expect(render({ ...published, showRotatingMenu: true })).toContain("Upptäck menyn");
+  });
+
+  it("excludes hidden, archived and removed dishes, hidden categories and fallback content", () => {
+    const site = fixture();
+    site.dishes[0].hidden = true;
+    site.dishes[1].archived = true;
+    site.dishes.splice(2, 1);
+    const carousel = render(site).split("</section>")[0];
+    expect(carousel).toContain("1 / 4");
+    expect(carousel).toContain("Rätt 3");
+    site.categories[0].hidden = true;
+    expect(render(site)).not.toContain("Upptäck menyn");
+    expect(render(null)).not.toContain("Upptäck menyn");
+  });
+});

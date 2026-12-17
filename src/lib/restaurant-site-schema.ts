@@ -97,6 +97,7 @@ const instagramUrlOrEmpty = z
   );
 
 export const restaurantSiteSchema = z.object({
+  showRotatingMenu: z.boolean().optional(),
   categories: z
     .array(
       z.object({

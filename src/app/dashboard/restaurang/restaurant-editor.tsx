@@ -729,6 +729,22 @@ export function RestaurantEditor({
                   + Lägg till rätt
                 </button>
               </div>
+              <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="h-5 w-5 accent-[#83372e]"
+                  checked={site.showRotatingMenu ?? true}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    edit((next) => {
+                      next.showRotatingMenu = enabled;
+                    });
+                  }}
+                />
+                {locale === "en" ? "Show rotating menu" : "Visa roterande meny"}
+              </label>
               {dish ? (
                 <div className="mt-5 grid gap-4">
                   <button
