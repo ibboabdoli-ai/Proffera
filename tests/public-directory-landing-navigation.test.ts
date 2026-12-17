@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import DirectoryServiceLocationPage from "@/app/hitta/[service]/[location]/page";
+import DirectoryServiceLocationPage, { generateMetadata } from "@/app/hitta/[service]/[location]/page";
 import type { PublishedDirectorySearchResponse } from "@/lib/company-directory-public-search";
 
 const mocks = vi.hoisted(() => ({
@@ -66,6 +66,29 @@ describe("public directory landing navigation", () => {
       businessCount: 31,
     });
     mocks.search.mockReset().mockImplementation(({ page }) => Promise.resolve(searchResult(Number(page ?? 1))));
+  });
+
+  it("targets Södertälje cleaning intent without advertising jobs or changing the canonical", async () => {
+    const metadata = await generateMetadata({ params });
+    const html = renderToStaticMarkup(await DirectoryServiceLocationPage({ params }));
+
+    expect(metadata.title).toBe("Hitta en städfirma i Södertälje");
+    expect(metadata.description).toMatch(/Jämför städföretag i Södertälje/);
+    expect(metadata.alternates).toEqual({ canonical: landingPath });
+    expect(metadata.robots).toEqual({ index: true, follow: true });
+    expect(html).toContain("Hitta en städfirma i Södertälje");
+    expect(html).toContain("Visa städföretag");
+    expect(html).toContain("Proffera listar företagsprofiler och utför inte städningen.");
+    expect(html).toContain("En företagsadress visar inte var företaget tar uppdrag.");
+  });
+
+  it("does not apply the copy elsewhere or change missing-inventory indexability", async () => {
+    const stockholm = { params: Promise.resolve({ service: "lokalvard", location: "stockholm" }) };
+    mocks.getLanding.mockResolvedValueOnce({ serviceSlug: "lokalvard", serviceLabel: "Städning / Lokalvård", location: "Stockholm", locationSlug: "stockholm", businessCount: 3 });
+    expect((await generateMetadata(stockholm)).title).toBe("Städning / Lokalvård i Stockholm");
+
+    mocks.getLanding.mockResolvedValueOnce(null);
+    expect(await generateMetadata(stockholm)).toEqual({ robots: { index: false, follow: true } });
   });
 
   it("takes users to the local results and keeps the next page on the landing", async () => {
