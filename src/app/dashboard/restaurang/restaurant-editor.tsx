@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createDonisLuxuryAdminStarterSite } from "@/lib/donis-luxury-fallback";
+import { defaultPlatePhotos, EUROPE_CATEGORY_ID } from "@/lib/donis-rotating-menu";
 import type { RestaurantSite } from "@/lib/restaurant-site-schema";
 import { parseRestaurantPrice } from "@/lib/restaurant-price";
 import { saveDraft } from "./actions";
@@ -183,6 +184,7 @@ export function RestaurantEditor({
   const router = useRouter();
   const searchParams = useSearchParams();
   const locale = searchParams.get("lang") === "en" ? "en" : "sv";
+  const rotatingPhotoLabel = locale === "en" ? "Rotating menu photo" : "Bild för roterande meny";
   const [normalizedInitial] = useState(() =>
     normalizeUploadedGalleryNames(initial.draft),
   );
@@ -429,19 +431,24 @@ export function RestaurantEditor({
       image: { id: string; alt: { sv: string; en: string } } | null,
     ) => void,
     referenceUrl?: string,
+    rotating = false,
   ) {
+    const reset = locale === "en" ? "Use default photo" : "Använd standardbild";
     const currentImage = current
       ? images.find((image) => image.id === current.id)
       : undefined;
+    const previewUrl = currentImage?.url || (rotating ? referenceUrl : undefined);
     const currentAlt =
       current?.alt[locale] || current?.alt.sv || current?.alt.en || "";
     return (
       <div className="grid gap-3">
-        {currentImage ? (
+        {previewUrl ? (
           <img
-            src={currentImage.url}
+            src={previewUrl}
             alt={currentAlt}
-            className="aspect-[4/3] max-h-64 w-full rounded-xl object-cover"
+            className={rotating
+              ? "mx-auto size-48 rounded-full object-cover"
+              : "aspect-[4/3] max-h-64 w-full rounded-xl object-cover"}
           />
         ) : referenceUrl ? (
           <div className="rounded-xl border border-[#d9cfc1] bg-[#fffaf3] p-2">
@@ -458,7 +465,7 @@ export function RestaurantEditor({
         <select
           className={input}
           value={current?.id ?? ""}
-          aria-label="Välj befintlig bild"
+          aria-label={rotating ? rotatingPhotoLabel : "Välj befintlig bild"}
           onChange={(event) => {
             const media = images.find((item) => item.id === event.target.value);
             setPhoto(
@@ -468,7 +475,7 @@ export function RestaurantEditor({
             );
           }}
         >
-          <option value="">Ingen bild</option>
+          <option value="">{rotating ? reset : "Ingen bild"}</option>
           {images.map((item) => (
             <option key={item.id} value={item.id}>
               {item.alt[locale] || item.alt.sv || item.alt.en} · {item.id.slice(0, 8)}
@@ -476,7 +483,7 @@ export function RestaurantEditor({
           ))}
         </select>
         <label className="text-sm font-semibold">
-          Välj bild från telefonen
+          {rotating && locale === "en" ? "Choose a photo" : "Välj bild från telefonen"}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif"
@@ -496,7 +503,7 @@ export function RestaurantEditor({
           />
         </label>
         <label className="text-sm font-semibold">
-          Ta ett nytt foto
+          {rotating && locale === "en" ? "Take a photo" : "Ta ett nytt foto"}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif"
@@ -541,7 +548,7 @@ export function RestaurantEditor({
             type="button"
             onClick={() => setPhoto(null)}
           >
-            Ta bort bild från sidan
+            {rotating ? reset : "Ta bort bild från sidan"}
           </button>
         )}
       </div>
@@ -729,6 +736,22 @@ export function RestaurantEditor({
                   + Lägg till rätt
                 </button>
               </div>
+              <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="h-5 w-5 accent-[#83372e]"
+                  checked={site.showRotatingMenu ?? true}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    edit((next) => {
+                      next.showRotatingMenu = enabled;
+                    });
+                  }}
+                />
+                {locale === "en" ? "Show rotating menu" : "Visa roterande meny"}
+              </label>
               {dish ? (
                 <div className="mt-5 grid gap-4">
                   <button
@@ -844,6 +867,27 @@ export function RestaurantEditor({
                         next.dishes.find((item) => item.id === dish.id)!.image =
                           photo;
                       }),
+                  )}
+                  {dish.categoryId === EUROPE_CATEGORY_ID && (
+                    <fieldset className="grid min-w-0 gap-3 rounded-xl border border-[#d9cfc1] p-3">
+                      <legend className="px-1 font-semibold">
+                        {rotatingPhotoLabel}
+                      </legend>
+                      <p className="text-sm text-[#665b50]">
+                        {locale === "en"
+                          ? "Take a square photo from directly above with the whole plate in view. Only the rotating menu uses this photo."
+                          : "Ta en kvadratisk bild rakt uppifrån med hela tallriken i bild. Bilden används bara i den roterande menyn."}
+                      </p>
+                      {photoPicker(
+                        dish.carouselImage ?? null,
+                        (photo) =>
+                          edit((next) => {
+                            next.dishes.find((item) => item.id === dish.id)!.carouselImage = photo;
+                          }),
+                        defaultPlatePhotos[dish.id] ?? images.find((item) => item.id === dish.image?.id)?.url,
+                        true,
+                      )}
+                    </fieldset>
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button

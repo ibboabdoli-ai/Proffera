@@ -97,6 +97,7 @@ const instagramUrlOrEmpty = z
   );
 
 export const restaurantSiteSchema = z.object({
+  showRotatingMenu: z.boolean().optional(),
   categories: z
     .array(
       z.object({
@@ -117,6 +118,7 @@ export const restaurantSiteSchema = z.object({
         priceOre: z.number().int().min(0).max(10000000).nullable(),
         description: localized,
         image: image.nullable(),
+        carouselImage: image.nullable().optional(),
         sortOrder: z.number().int().nonnegative(),
         hidden: z.boolean(),
         archived: z.boolean(),
