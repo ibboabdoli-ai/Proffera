@@ -240,6 +240,9 @@ function getDishName(dish: Dish, lang: Lang) {
   return dish.name;
 }
 
+// Stable ID of the owner-managed Europe category, independent of its label.
+const EUROPE_CATEGORY_ID = "7f630992-bc8f-44f7-8ba3-79b3a5db6000";
+
 function DishTitle({ name }: { name: string }) {
   const prefix = name.match(/^([\p{Lu} ]+) – (.+)$/u);
   return (
@@ -284,12 +287,10 @@ export function DonisTrattoriaLuxuryExperience({
   site,
   images = {},
   initialLang = "sv",
-  showDishCarousel = false,
 }: {
   site: RestaurantSite | null;
   images?: Record<string, string>;
   initialLang?: Lang;
-  showDishCarousel?: boolean;
 }) {
   const [lang, setLang] = useState<Lang>(initialLang);
   const mobileMenu = useRef<HTMLDialogElement>(null);
@@ -403,6 +404,19 @@ export function DonisTrattoriaLuxuryExperience({
         !category.hidden && dishesByCategory(category.id).length > 0,
     )
     .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const rotatingDishes =
+    site && site.showRotatingMenu !== false &&
+    categories.some((category) => category.id === EUROPE_CATEGORY_ID)
+      ? dishesByCategory(EUROPE_CATEGORY_ID)
+      : [];
+
+  const menuDish = (dish: Dish) => ({
+    id: dish.id,
+    name: getDishName(dish, lang),
+    description: dish.description[lang],
+    photo: dish.image ? displayImages[dish.image.id] || null : null,
+  });
 
   const activeCategoryId =
     selectedCategoryId &&
@@ -990,17 +1004,8 @@ export function DonisTrattoriaLuxuryExperience({
             </div>
           </Reveal>
 
-          {showDishCarousel && (
-            <DishCarousel
-              lang={lang}
-              dishes={categories.flatMap((category) =>
-                dishesByCategory(category.id).map((dish) => ({
-                  id: dish.id,
-                  name: getDishName(dish, lang),
-                  photo: dish.image ? displayImages[dish.image.id] || null : null,
-                })),
-              )}
-            />
+          {rotatingDishes.length > 1 && (
+            <DishCarousel lang={lang} dishes={rotatingDishes.map(menuDish)} />
           )}
 
           {categories.length > 0 ? (
@@ -1036,10 +1041,7 @@ export function DonisTrattoriaLuxuryExperience({
 
               <div className="mt-7 flex flex-wrap justify-center gap-5">
                 {activeDishes.map((dish) => {
-                  const dishImage =
-                    dish.image && displayImages[dish.image.id]
-                      ? displayImages[dish.image.id]
-                      : null;
+                  const { name, description, photo: dishImage } = menuDish(dish);
                   const price = formatPrice(dish);
                   return (
                     <Reveal
@@ -1063,15 +1065,15 @@ export function DonisTrattoriaLuxuryExperience({
                         )}
                         <div className="flex flex-1 flex-col p-5">
                           <div className="flex items-start justify-between gap-4">
-                            <DishTitle name={getDishName(dish, lang)} />
+                            <DishTitle name={name} />
                             {price && (
                               <span className="shrink-0 text-sm font-black text-[#deb45f]">
                                 {price}
                               </span>
                             )}
                           </div>
-                          {dish.description[lang] && (
-                            <DishDescription text={dish.description[lang]} />
+                          {description && (
+                            <DishDescription text={description} />
                           )}
                         </div>
                       </article>

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, UtensilsCrossed } from "lucide-react";
 import { useId, useRef, useState, type PointerEvent } from "react";
 import styles from "./dish-carousel.module.css";
 
-type CarouselDish = { id: string; name: string; photo: string | null };
+type CarouselDish = { id: string; name: string; description: string; photo: string | null };
 const wrap = (index: number, length: number) => ((index % length) + length) % length;
 
 export function DishCarousel({ dishes, lang }: { dishes: CarouselDish[]; lang: "sv" | "en" }) {
@@ -62,13 +62,16 @@ export function DishCarousel({ dishes, lang }: { dishes: CarouselDish[]; lang: "
           );
         })}
       </div>
-      <div className={styles.controls}>
-        <button type="button" onClick={() => move(-1)} aria-label={sv ? "Föregående rätt" : "Previous dish"}><ChevronLeft aria-hidden="true" size={22} /></button>
-        <div aria-live="polite" aria-atomic="true" className={styles.caption}>
-          <div className={styles.name}>{dish.name}</div>
-          <div className={styles.count}>{active + 1} / {count}</div>
+      <div aria-live="polite" aria-atomic="true">
+        <div className={styles.controls}>
+          <button type="button" onClick={() => move(-1)} aria-label={sv ? "Föregående rätt" : "Previous dish"}><ChevronLeft aria-hidden="true" size={22} /></button>
+          <div className={styles.caption}>
+            <div className={styles.name}>{dish.name}</div>
+            <div className={styles.count}>{active + 1} / {count}</div>
+          </div>
+          <button type="button" onClick={() => move(1)} aria-label={sv ? "Nästa rätt" : "Next dish"}><ChevronRight aria-hidden="true" size={22} /></button>
         </div>
-        <button type="button" onClick={() => move(1)} aria-label={sv ? "Nästa rätt" : "Next dish"}><ChevronRight aria-hidden="true" size={22} /></button>
+        {dish.description && <p className={styles.description}>{dish.description}</p>}
       </div>
       <p className={styles.hint}>{sv ? "Svep eller använd knapparna" : "Swipe or use the buttons"}</p>
     </section>

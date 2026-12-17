@@ -44,6 +44,8 @@
 .controls button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid #deb45f9c; border-radius: 50%; color: var(--gold); background: #14150f; }
 .controls button:hover { background: #2f2c1e; }
 .controls button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.caption { min-width: 0; overflow-wrap: anywhere; }
+.description { max-width: 54ch; margin: .75rem auto 0; color: #f4ead8db; font-size: .9375rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .name { font-family: Georgia, serif; font-size: clamp(1.05rem,3vw,1.55rem); line-height: 1.12; text-wrap: balance; }
 .count,.hint { font-size: .8125rem; color: #e2cda7; }
 .count { margin-top: .3rem; font-variant-numeric: tabular-nums; }
