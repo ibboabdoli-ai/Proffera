@@ -52,7 +52,7 @@ describe("Doni’s rotating menu", () => {
       const html = render(site, lang);
       const [carousel, cards] = html.split("</section>");
       const dish = site.dishes[0];
-      expect(carousel).toContain("1 / 7");
+      expect(carousel).toContain(lang === "sv" ? "01 av 07" : "01 of 07");
       expect(carousel.match(/data-position=/g)).toHaveLength(3);
       for (const part of [carousel, cards]) {
         expect(part).toContain(lang === "sv" ? dish.name : dish.nameEn);
@@ -61,6 +61,21 @@ describe("Doni’s rotating menu", () => {
       }
       expect(cards.match(/<article/g)).toHaveLength(7);
     }
+  });
+
+  it("derives country choices from edited names and preserves names without a prefix", () => {
+    const site = fixture();
+    site.dishes[0].name = "SVERIGE – Ny rätt";
+    site.dishes[0].nameEn = "SWEDEN – Renamed dish";
+    const sv = render(site).split("</section>")[0];
+    const en = render(site, "en").split("</section>")[0];
+    expect(sv).toContain(">Sverige</button>");
+    expect(sv).toContain(">Ny rätt</h4>");
+    expect(en).toContain(">Sweden</button>");
+    expect(en).toContain(">Renamed dish</h4>");
+    expect(en).toContain(">Dish 1</button>");
+    expect(en.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(en).not.toContain("Dish 7");
   });
 
   it("round-trips an explicit off setting without hiding the menu", () => {
@@ -78,7 +93,7 @@ describe("Doni’s rotating menu", () => {
     site.dishes[1].archived = true;
     site.dishes.splice(2, 1);
     const carousel = render(site).split("</section>")[0];
-    expect(carousel).toContain("1 / 4");
+    expect(carousel).toContain("01 av 04");
     expect(carousel).toContain("Rätt 3");
     site.categories[0].hidden = true;
     expect(render(site)).not.toContain("Upptäck menyn");
