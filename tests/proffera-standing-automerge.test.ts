@@ -65,6 +65,19 @@ function aiReviewShellBlock() {
     .join("\n");
 }
 
+function primaryCodeRabbitEvidenceShellBlock() {
+  const start = workflow.indexOf("          primary_coderabbit_not_dismissed() {");
+  const end = workflow.indexOf("          primary_coderabbit_still_valid() {", start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+
+  return workflow
+    .slice(start, end)
+    .split("\n")
+    .map((line) => line.startsWith("          ") ? line.slice(10) : line)
+    .join("\n");
+}
+
 type AiReviewFixture = {
   reviews: Array<Record<string, unknown>>;
 };
@@ -102,6 +115,7 @@ pr_number=695
 head_sha=${headSha}
 changed_files="$(printf 'src/features/example-%s.ts\\n' {1..12})"
 pr_json='{"labels":[{"name":"needs-ai-review"}]}'
+${primaryCodeRabbitEvidenceShellBlock()}
 ${aiReviewShellBlock()}
 printf 'AI_REVIEW_OK\\n'
 `, { mode: 0o755 });
@@ -162,6 +176,7 @@ REPOSITORY=ibboabdoli-ai/Proffera
 pr_number=695
 head_sha=${headSha}
 needs_ai_review=true
+${primaryCodeRabbitEvidenceShellBlock()}
 ${finalCodeRabbitGuardShellBlock()}
 printf 'FINAL_REVIEW_OK\\n'
 `, { mode: 0o755 });
@@ -1099,6 +1114,7 @@ describe("Proffera standing automerge authorization", () => {
     const headSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const timestamp = "2026-08-31T10:04:00Z";
     const changes = {
+      id: 101,
       user: { login: "coderabbitai[bot]" },
       commit_id: headSha,
       state: "CHANGES_REQUESTED",
@@ -1112,6 +1128,7 @@ describe("Proffera standing automerge authorization", () => {
       reviews: [
         changes,
         {
+          id: 102,
           user: { login: "coderabbitai[bot]" },
           commit_id: headSha,
           state: "APPROVED",
@@ -1125,6 +1142,7 @@ describe("Proffera standing automerge authorization", () => {
       reviews: [
         changes,
         {
+          id: 102,
           user: { login: "coderabbitai[bot]" },
           commit_id: headSha,
           state: "APPROVED",
@@ -1138,6 +1156,7 @@ describe("Proffera standing automerge authorization", () => {
   it("re-checks current-head CodeRabbit immediately before merge", () => {
     const headSha = "cccccccccccccccccccccccccccccccccccccccc";
     const changes = {
+      id: 201,
       user: { login: "coderabbitai[bot]" },
       commit_id: headSha,
       state: "CHANGES_REQUESTED",
@@ -1151,6 +1170,7 @@ describe("Proffera standing automerge authorization", () => {
       reviews: [
         changes,
         {
+          id: 202,
           user: { login: "coderabbitai[bot]" },
           commit_id: headSha,
           state: "APPROVED",
