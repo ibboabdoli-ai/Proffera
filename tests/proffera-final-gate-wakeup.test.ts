@@ -39,8 +39,16 @@ function automergeAiReviewShellBlock() {
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
 
-  return automerge
-    .slice(start, end)
+  const helperNames = ["primary_coderabbit_not_dismissed", "primary_coderabbit_snapshot", "reviewforge_quota_receipt_snapshot"];
+  const helpers = helperNames.map((name) => {
+    const begin = automerge.indexOf(`          ${name}() {`);
+    expect(begin).toBeGreaterThanOrEqual(0);
+    const close = automerge.indexOf("\n          }\n", begin);
+    expect(close).toBeGreaterThan(begin);
+    return automerge.slice(begin, close + "\n          }".length);
+  });
+  return [...helpers, automerge.slice(start, end)]
+    .join("\n")
     .split("\n")
     .map((line) => line.startsWith("          ") ? line.slice(10) : line)
     .join("\n");
@@ -314,9 +322,8 @@ describe("event-driven final review gate", () => {
     const automerge = source(".github/workflows/proffera-automerge.yml");
 
     expect(ci).toContain("name: E2E public smoke");
-    expect(ci).toContain("No completed CodeRabbit review for current head yet; high-risk path remains CodeRabbit-only while waiting for a review or provider signal.");
-    expect(ci).toContain("CodeRabbit high-risk availability timeout reached; exact-head Codex fallback will be allowed on the next poll.");
-    expect(ci).toContain('echo "CodeRabbit changes remain requested for current head; Codex fallback cannot clear them."\n              exit 1');
+    expect(ci).toContain("silence, timeout, and Codex do not authorize a fallback.");
+    expect(ci).toContain('echo "CodeRabbit changes remain requested for current head; ReviewForge cannot clear them."\n              exit 1');
 
     const router = source(".github/workflows/supervisor-event-router.yml");
     expect(wakeup).not.toContain("pull_request_review:");
@@ -738,7 +745,7 @@ ${reviewHead}
 
     const reanchoredOldInlineFinding = runAutomergeFixture({
       comments: [requestComment()],
-      firstReviews: [codeRabbitCompletedReview("2099-09-05T12:02:00Z")],
+      firstReviews: [{ ...codeRabbitCompletedReview("2099-09-05T12:02:00Z"), state: "APPROVED" }],
       inlineComments: [{
         user: { login: "coderabbitai[bot]" },
         original_commit_id: oldHead,
@@ -751,7 +758,7 @@ ${reviewHead}
 
     const preRequestInlineFinding = runAutomergeFixture({
       comments: [requestComment("2099-09-05T12:00:00Z")],
-      firstReviews: [codeRabbitCompletedReview("2099-09-05T12:02:00Z")],
+      firstReviews: [{ ...codeRabbitCompletedReview("2099-09-05T12:02:00Z"), state: "APPROVED" }],
       inlineComments: [{
         user: { login: "coderabbitai[bot]" },
         original_commit_id: reviewHead,
@@ -760,7 +767,7 @@ ${reviewHead}
       }],
     });
     expect(preRequestInlineFinding.status).toBe(0);
-    expect(preRequestInlineFinding.stdout).toContain("AI_REVIEW_OK");
+    expect(preRequestInlineFinding.stdout).toContain("CodeRabbit posted current-head review findings; review acceptance is blocked.");
 
     const summaryBody = `<!-- recent_review_start -->\nNo actionable comments were generated in the recent review.\n${reviewHead}\n<!-- recent_review_end -->`;
     const editedSummary = {
@@ -784,11 +791,11 @@ ${reviewHead}
     });
     expect(summaryWithInvocationOnly.stdout).not.toContain("AI_REVIEW_OK");
 
-    const summaryWithCompletedCurrentHeadReview = runAutomergeFixture({
+    const summaryWithBareCurrentHeadComment = runAutomergeFixture({
       comments: [requestComment("2099-09-05T12:00:00Z"), editedSummary],
       firstReviews: [codeRabbitCompletedReview("2099-09-05T12:02:00Z")],
     });
-    expect(summaryWithCompletedCurrentHeadReview.stdout).toContain("AI_REVIEW_OK");
+    expect(summaryWithBareCurrentHeadComment.stdout).not.toContain("AI_REVIEW_OK");
 
     const negatives = [
       runAutomergeFixture({
@@ -873,6 +880,7 @@ ${reviewHead}
     const blocked = runAutomergeFixture({
       comments: [requestComment(), cleanIssueComment()],
       firstReviews: [{
+        id: 7002,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
         state: "CHANGES_REQUESTED",
@@ -893,6 +901,7 @@ ${reviewHead}
       comments: [requestComment(), cleanIssueComment()],
       firstReviews: [],
       laterReviews: [{
+        id: 7002,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
         state: "CHANGES_REQUESTED",
@@ -903,7 +912,7 @@ ${reviewHead}
     expect(reviewRace.stdout).toContain("CodeRabbit changes were recorded before clean-comment automerge acceptance");
   }, 120000);
 
-  it("rejects a real current-head Codex inline finding in the executed automerge path", () => {
+  it("refuses both clean Codex and Codex findings when quota-only ReviewForge proof is absent", () => {
     const codexRequest = {
       id: 50, user: { login: "ibboabdoli-ai" },
       body: `<!-- proffera-codex-fallback-review-request:${reviewHead} -->\n@codex review`,
@@ -920,7 +929,8 @@ ${reviewHead}
     ];
     const clean = runAutomergeFixture({ comments });
     expect(clean.status, clean.stdout + clean.stderr).toBe(0);
-    expect(clean.stdout).toContain("AI_REVIEW_OK");
+    expect(clean.stdout).not.toContain("AI_REVIEW_OK");
+    expect(clean.stdout).toContain("no authenticated exact-current-head CodeRabbit quota");
 
     const withFinding = runAutomergeFixture({
       comments,
@@ -932,7 +942,7 @@ ${reviewHead}
     });
     expect(withFinding.status, withFinding.stdout + withFinding.stderr).toBe(0);
     expect(withFinding.stdout).not.toContain("AI_REVIEW_OK");
-    expect(withFinding.stdout).toContain("Refused: Codex fallback posted current-head review findings.");
+    expect(withFinding.stdout).toContain("no authenticated exact-current-head CodeRabbit quota");
   }, 30000);
 
   it("accepts only fresh exact-head official Codex clean comments with a prior trusted request", () => {
@@ -954,18 +964,13 @@ ${reviewHead}
     expect(wakeup).not.toContain("deferring to the review event");
   });
 
-  it("keeps high-risk CodeRabbit-primary while allowing bounded exact-head fallback after provider failure", () => {
+  it("keeps high-risk CodeRabbit-primary with quota-only exact-head ReviewForge fallback", () => {
     const ci = source(".github/workflows/ci.yml");
 
     expect(ci).toContain("fallback_eligible=true");
     expect(ci).toContain("fallback_eligible=false");
-    expect(ci).toContain("CodeRabbit availability timeout reached; Codex fallback is allowed for this medium-risk PR.");
-    expect(ci).toContain("No completed CodeRabbit review for current head yet; high-risk path remains CodeRabbit-only while waiting for a review or provider signal.");
-    expect(ci).toContain("Machine-observed CodeRabbit availability failure; emergency exact-head Codex fallback is allowed for this high-risk PR.");
-    expect(ci).toContain("CodeRabbit high-risk availability timeout reached; exact-head Codex fallback will be allowed on the next poll.");
-    expect(ci).toContain("Trusted Codex fallback requires an exact-head @codex review request from $trusted_codex_requester; GitHub Actions will not self-request Codex review.");
-    expect(ci).toContain("CodeRabbit changes remain requested for current head; Codex fallback cannot clear them.");
-    expect(ci).toContain("CodeRabbit changes were recorded while Codex fallback was running; Codex cannot clear them.");
+    expect(ci).toContain("silence, timeout, and Codex do not authorize a fallback.");
+    expect(ci).toContain("CodeRabbit changes remain requested for current head; ReviewForge cannot clear them.");
   });
 });
 describe("complete wakeup shell to durable adapter", () => {

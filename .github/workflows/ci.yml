@@ -567,10 +567,10 @@ jobs:
 
           gh api --method POST "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels" \
             -f 'labels[]=needs-ai-review' >/dev/null
-          echo "PR #${PR_NUMBER}: final needs-ai-review applied after Validate (${reason}; Codex fallback eligible=${fallback_eligible})."
+          echo "PR #${PR_NUMBER}: final needs-ai-review applied after Validate (${reason}; ReviewForge fallback eligible=${fallback_eligible})."
 
           reviews_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
-          current_review_count="$(jq -r --arg sha "$HEAD_SHA" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)] | length' <<< "$reviews_json")"
+          current_review_count="$(jq -r --arg sha "$HEAD_SHA" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))] | length' <<< "$reviews_json")"
 
           if [ "$current_review_count" -gt 0 ]; then
             echo "Current-head CodeRabbit review already exists; no new review requested."
@@ -660,6 +660,47 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          primary_coderabbit_not_dismissed() {
+            jq -e --arg sha "$HEAD_SHA" '
+              if type != "array" then false
+              else
+                [.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha
+                  and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+                | if any(.[]; (.id | type) != "number" or .id <= 0
+                      or (.submitted_at | type) != "string"
+                      or (.submitted_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") | not))
+                    then false
+                    else (sort_by(.submitted_at, .id) | last | .state) != "DISMISSED"
+                  end
+              end
+            ' <<< "$1" >/dev/null
+          }
+
+          reviewforge_quota_receipt_snapshot() {
+            jq -ce --arg request_marker "$coderabbit_marker" --arg request_time "$coderabbit_request_time" \
+              --arg quota_time "$reviewforge_quota_time" --arg sha "$HEAD_SHA" '
+                def receipt: {id, created_at, updated_at, body};
+                def valid_timestamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
+                def valid_receipt: (.id | type == "number" and . > 0) and
+                  (.created_at | valid_timestamp) and (.updated_at | valid_timestamp) and (.body | type == "string");
+                if type != "array" or ($request_time | valid_timestamp | not) or ($quota_time | valid_timestamp | not) or $quota_time <= $request_time
+                then error("incomplete CodeRabbit quota evidence")
+                else
+                  [ .[] | select(.user.login == "github-actions[bot]" and
+                      (.body // "") == ($request_marker + "\n@coderabbitai review")) | receipt ] as $requests
+                  | [ .[] | select(.user.login == "coderabbitai[bot]" and (.created_at // "") > $request_time)
+                      | receipt ] as $replies
+                  | if all($requests[]; valid_receipt) and all($replies[]; valid_receipt)
+                      and any($requests[]; .created_at == $request_time)
+                      and any($replies[]; .created_at == $quota_time and
+                        (.body | split("\n") | map(rtrimstr("\r")) | index("<!-- CodeRabbit quota exact-head: " + $sha + " -->") != null))
+                    then {requests: ($requests | sort_by(.id)), replies: ($replies | sort_by(.id))}
+                    else error("missing exact-head CodeRabbit quota receipt")
+                    end
+                end
+              ' <<< "$1"
+          }
 
           if [ "$E2E_RUN_RESULT" != "success" ]; then
             echo "Refused: E2E public smoke run did not succeed ($E2E_RUN_RESULT)."
@@ -764,7 +805,7 @@ jobs:
             exit 1
           fi
 
-          echo "Final AI review required (${reason}); CodeRabbit is primary and Codex fallback eligible=${fallback_eligible} on head $HEAD_SHA."
+          echo "Final AI review required (${reason}); CodeRabbit is primary and ReviewForge fallback eligible=${fallback_eligible} on head $HEAD_SHA."
 
           for attempt in $(seq 1 40); do
             loop_head_sha="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')"
@@ -774,10 +815,14 @@ jobs:
             fi
 
             reviews_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+            if ! primary_coderabbit_not_dismissed "$reviews_json"; then
+              echo "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+              exit 1
+            fi
             current_reviews="$(jq -c --arg sha "$HEAD_SHA" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$reviews_json")"
             latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$current_reviews")"
             latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$current_reviews")"
-            terminal_count="$(jq -r '[.[] | select(.state == "APPROVED" or .state == "COMMENTED")] | length' <<< "$current_reviews")"
+            terminal_count="$(jq -r '[.[] | select(.state == "APPROVED")] | length' <<< "$current_reviews")"
 
             comments_json="$(gh api --paginate "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
             coderabbit_marker="<!-- proffera-coderabbit-final-review-request:${HEAD_SHA} -->"
@@ -792,12 +837,11 @@ jobs:
               | .created_at // empty
             ' <<< "$comments_json")"
             coderabbit_inline_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
-            coderabbit_inline_count="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$coderabbit_request_time" '
+            coderabbit_inline_count="$(jq -r --arg sha "$HEAD_SHA" '
               [
                 .[]
                 | select(.user.login == "coderabbitai[bot]")
                 | select((.original_commit_id // .commit_id) == $sha)
-                | select(($request_time == "") or ((.created_at // "") >= $request_time))
               ]
               | length
             ' <<< "$coderabbit_inline_json")"
@@ -809,18 +853,9 @@ jobs:
                 | select((.created_at // "") >= $request_time)
                 | (.body // "") as $body
                 | select(
-                    (
-                      (
-                        ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
-                        and ($body | test("(^|[\\r\\n])[[:space:]]*(@[A-Za-z0-9-]+[[:space:]]+)?Final exact-head review is complete for[[:space:]]+`?" + $sha + "`?\\.[[:space:]]*($|[\\r\\n])"))
-                        and ($body | test("(^|[\\r\\n])[[:space:]]*I found no issues\\.[[:space:]]*($|[\\r\\n])"))
-                      )
-                      or
-                      (
-                        ($body | test("(^|[\\r\\n])[[:space:]]*(@[A-Za-z0-9-]+[[:space:]]+)?Review completed for exact HEAD[[:space:]]+`?" + $sha + "`?\\.[[:space:]]*($|[\\r\\n])"))
-                        and ($body | test("(^|[\\r\\n])[[:space:]]*I found no material findings\\.[[:space:]]*($|[\\r\\n])"))
-                      )
-                    )
+                    ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
+                    and ($body | test("(^|[\\r\\n])[[:space:]]*(@[A-Za-z0-9-]+[[:space:]]+)?Final exact-head review is complete for[[:space:]]+`?" + $sha + "`?\\.[[:space:]]*($|[\\r\\n])"))
+                    and ($body | test("(^|[\\r\\n])[[:space:]]*I found no issues\\.[[:space:]]*($|[\\r\\n])"))
                     and (($body | test("Review limit reached|Review rate[ -]?limited|rate[ -]?limit|Action not completed|Review skipped|temporarily unavailable|service unavailable|incomplete|did not complete"; "i")) | not)
                   )
               ]
@@ -837,7 +872,7 @@ jobs:
                 echo "CodeRabbit approved the current head after its latest change request."
                 exit 0
               fi
-              echo "CodeRabbit changes remain requested for current head; Codex fallback cannot clear them."
+              echo "CodeRabbit changes remain requested for current head; ReviewForge cannot clear them."
               exit 1
             fi
 
@@ -854,6 +889,10 @@ jobs:
               fi
 
               guard_reviews_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+              if ! primary_coderabbit_not_dismissed "$guard_reviews_json"; then
+                echo "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+                exit 1
+              fi
               guard_current_reviews="$(jq -c --arg sha "$HEAD_SHA" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$guard_reviews_json")"
               guard_latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
               guard_latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
@@ -867,165 +906,91 @@ jobs:
               exit 0
             fi
 
-            if [ "$fallback_eligible" != "true" ]; then
-              if [ -n "$coderabbit_request_time" ]; then
-                high_risk_unavailable_count="$(jq -r --arg request_time "$coderabbit_request_time" '
-                  [
-                    .[]
-                    | select(.user.login == "coderabbitai[bot]")
-                    | select((.created_at // "") >= $request_time)
-                    | select((.body // "") | test("Review limit reached|Review rate limited|temporarily unavailable|service unavailable"; "i"))
-                    | select((.body // "") | test("automatic reviews? (are |is )?disabled|auto(matic)?[ _-]?review[^\\n]*disabled"; "i") | not)
-                  ]
-                  | length
-                ' <<< "$comments_json")"
-
-                if [ "$high_risk_unavailable_count" -gt 0 ]; then
-                  fallback_eligible=true
-                  echo "Machine-observed CodeRabbit availability failure; emergency exact-head Codex fallback is allowed for this high-risk PR."
-                fi
-              fi
-            fi
-
+            # Keep CI and the merge workflow on the same quota-only policy.
+            # Timestamp alone cannot correlate a provider response to a PR head.
             if [ "$fallback_eligible" = "true" ]; then
-              coderabbit_unavailable=false
-
-              if [ -n "$coderabbit_request_time" ]; then
-                unavailable_count="$(jq -r --arg request_time "$coderabbit_request_time" '
+              reviewforge_quota_time="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$coderabbit_request_time" '
+                [
+                  .[]
+                  | select(.user.login == "coderabbitai[bot]")
+                  | select($request_time != "" and (.created_at // "") > $request_time)
+                  | (.body // "") as $body
+                  | select(
+                      ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
+                      and ($body | test("(^|[\\r\\n])[[:space:]]*<summary>Action not completed</summary>[[:space:]]*($|[\\r\\n])"))
+                      and ($body | test("(^|[\\r\\n])Review rate limited\\.($|[\\r\\n])"; "i"))
+                      and ($body | test("(^|[\\r\\n])<!-- CodeRabbit quota exact-head: " + $sha + " -->($|[\\r\\n])"))
+                    )
+                  | .created_at
+                ] | sort | last // empty
+              ' <<< "$comments_json")"
+              if [ -n "$reviewforge_quota_time" ]; then
+                reviewforge_marker="<!-- reviewforge-fallback-approval:$HEAD_SHA -->"
+                reviewforge_approval_count="$(jq -r --arg sha "$HEAD_SHA" --arg marker "$reviewforge_marker" --arg request_time "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" --arg file_count "$file_count" '
                   [
                     .[]
-                    | select(.user.login == "coderabbitai[bot]")
-                    | select((.created_at // "") >= $request_time)
-                    | select((.body // "") | test("Review limit reached|Review rate limited|temporarily unavailable|service unavailable"; "i"))
-                    | select((.body // "") | test("automatic reviews? (are |is )?disabled|auto(matic)?[ _-]?review[^\\n]*disabled"; "i") | not)
+                    | select(.user.login == "reviewforge-ibbo-dev[bot]")
+                    | select(.commit_id == $sha)
+                    | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
+                    | select((.submitted_at // "") > $request_time and (.submitted_at // "") > $quota_time)
                   ]
-                  | length
-                ' <<< "$comments_json")"
-                if [ "$unavailable_count" -gt 0 ]; then
-                  coderabbit_unavailable=true
-                  echo "Machine-observed CodeRabbit availability failure; Codex fallback is allowed for this medium-risk PR."
-                fi
-              fi
-
-              if [ "$attempt" -ge 20 ] && [ "$coderabbit_unavailable" != "true" ]; then
-                coderabbit_unavailable=true
-                echo "CodeRabbit availability timeout reached; Codex fallback is allowed for this medium-risk PR."
-              fi
-
-              if [ "$coderabbit_unavailable" = "true" ]; then
-                codex_marker="<!-- proffera-codex-fallback-review-request:${HEAD_SHA} -->"
-                trusted_codex_requester="ibboabdoli-ai"
-                if [ -z "$coderabbit_request_time" ]; then
-                  echo "Refused: no exact-head CodeRabbit review request timestamp exists for Codex fallback ordering."
+                  | sort_by(.submitted_at // "", .id // 0)
+                  | (last // {})
+                  | if .state == "APPROVED"
+                      and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
+                      and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.")
+                        and ([match("[0-9]+[[:blank:]]+actionable[[:blank:]]+finding(\\(s\\)|s)?\\."; "gi")] | length == 1))
+                    then 1 else 0 end
+                ' <<< "$reviews_json")"
+                reviewforge_inline_count="$(jq -r --arg sha "$HEAD_SHA" '
+                  [
+                    .[]
+                    | select(.user.login == "reviewforge-ibbo-dev[bot]")
+                    | select((.original_commit_id // .commit_id) == $sha)
+                  ] | length
+                ' <<< "$coderabbit_inline_json")"
+                if [ "$reviewforge_inline_count" -gt 0 ]; then
+                  echo "ReviewForge posted current-head review findings; refusing review acceptance."
                   exit 1
                 fi
-                codex_request_id="$(jq -r --arg marker "$codex_marker" --arg requester "$trusted_codex_requester" --arg request_time "$coderabbit_request_time" '[.[] | select(.user.login == $requester and ((.body // "") | contains($marker)) and ((.body // "") | contains("@codex review")) and .created_at >= $request_time)] | sort_by(.created_at) | last | .id // empty' <<< "$comments_json")"
-                codex_request_time="$(jq -r --arg marker "$codex_marker" --arg requester "$trusted_codex_requester" --arg request_time "$coderabbit_request_time" '[.[] | select(.user.login == $requester and ((.body // "") | contains($marker)) and ((.body // "") | contains("@codex review")) and .created_at >= $request_time)] | sort_by(.created_at) | last | .created_at // empty' <<< "$comments_json")"
-
-                if [ -z "$codex_request_id" ] || [ -z "$codex_request_time" ]; then
-                  echo "Trusted Codex fallback requires an exact-head @codex review request from $trusted_codex_requester; GitHub Actions will not self-request Codex review."
-                  sleep 15
-                  continue
-                fi
-
-                reactions_json="$(gh api --paginate "repos/${REPOSITORY}/issues/comments/${codex_request_id}/reactions?per_page=100" --jq '.[]' | jq -s '.')"
-                codex_clean_count="$(jq -r --arg request_time "$codex_request_time" '
-                  [
-                    .[]
-                    | select(.user.login == "chatgpt-codex-connector[bot]")
-                    | select(.content == "+1")
-                    | select(.created_at >= $request_time)
-                  ]
-                  | length
-                ' <<< "$reactions_json")"
-
-                codex_reviews_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
-                codex_approval_count="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$codex_request_time" '
-                  [
-                    .[]
-                    | select(.user.login == "chatgpt-codex-connector[bot]")
-                    | select(.commit_id == $sha)
-                    | select(.state == "APPROVED")
-                    | select(.submitted_at >= $request_time)
-                  ]
-                  | length
-                ' <<< "$codex_reviews_json")"
-
-                codex_clean_comment_count="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$codex_request_time" '
-                  [
-                    .[]
-                    | select(.user.login == "chatgpt-codex-connector[bot]")
-                    | select(.created_at >= $request_time)
-                    | select(.updated_at == .created_at)
-                    | select((.body // "") | (
-                        startswith("Codex Review: Didn\u0027t find any major issues.")
-                        or startswith("<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn\u0027t find any major issues.")
-                      ))
-                    | select(([(.body // "") | match("Reviewed commit:"; "g")] | length) == 1)
-                    | select(([(.body // "") | match("Reviewed commit:\\*{0,2}[[:space:]]*`?(?<reviewed>[0-9a-fA-F]{7,40})(?![0-9a-fA-F])`?"; "g")] | length) == 1)
-                    | ((.body // "") | capture("Reviewed commit:\\*{0,2}[[:space:]]*`?(?<reviewed>[0-9a-fA-F]{7,40})(?![0-9a-fA-F])`?").reviewed | ascii_downcase) as $reviewed
-                    | select($sha | startswith($reviewed))
-                  ]
-                  | length
-                ' <<< "$comments_json")"
-
-                codex_inline_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
-                codex_inline_count="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$codex_request_time" '
-                  [
-                    .[]
-                    | select(.user.login == "chatgpt-codex-connector[bot]")
-                    | select(.commit_id == $sha)
-                    | select(.created_at >= $request_time)
-                  ]
-                  | length
-                ' <<< "$codex_inline_json")"
-
-                if [ "$codex_inline_count" -gt 0 ]; then
-                  echo "Codex fallback posted current-head review findings; the gate remains blocked until code changes and a new exact-head run."
-                  exit 1
-                fi
-
-                if [ "$codex_clean_count" -gt 0 ] || [ "$codex_approval_count" -gt 0 ] || [ "$codex_clean_comment_count" -gt 0 ]; then
-                  guard_head_sha="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')"
-                  if [ "$guard_head_sha" != "$HEAD_SHA" ]; then
-                    echo "Refused: Codex fallback became stale; current PR head is $guard_head_sha, gate head is $HEAD_SHA."
+                if [ "$reviewforge_approval_count" -gt 0 ]; then
+                  if ! quota_receipt="$(reviewforge_quota_receipt_snapshot "$comments_json")"; then
+                    echo "Refused: authenticated exact-head CodeRabbit quota receipt is incomplete."
                     exit 1
                   fi
-
-                  guard_reviews_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
-                  guard_current_reviews="$(jq -c --arg sha "$HEAD_SHA" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$guard_reviews_json")"
-                  guard_latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
-                  guard_latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
-
-                  if [ -n "$guard_latest_changes" ] && { [ -z "$guard_latest_approval" ] || [[ ! "$guard_latest_approval" > "$guard_latest_changes" ]]; }; then
-                    echo "CodeRabbit changes were recorded while Codex fallback was running; Codex cannot clear them."
-                    sleep 15
-                    continue
+                  guard_head_sha="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')"
+                  if [ "$guard_head_sha" != "$HEAD_SHA" ]; then
+                    echo "Refused: ReviewForge fallback became stale; current PR head is $guard_head_sha, gate head is $HEAD_SHA."
+                    exit 1
                   fi
-
-                  echo "Codex fallback completed clean for the current unchanged head after CodeRabbit availability failure."
-                  exit 0
+                  guard_reviews="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+                  if ! primary_coderabbit_not_dismissed "$guard_reviews"; then
+                    echo "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+                    exit 1
+                  fi
+                  guard_inline="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
+                  guard_comments="$(gh api --paginate "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
+                  if ! guard_quota_receipt="$(reviewforge_quota_receipt_snapshot "$guard_comments")"; then
+                    echo "Refused: exact-head CodeRabbit quota evidence disappeared or could not be read before acceptance."
+                    exit 1
+                  fi
+                  if [ "$guard_quota_receipt" != "$quota_receipt" ]; then
+                    echo "Changed preliminary quota receipt discarded; continuing bounded CodeRabbit polling."
+                  elif [ "$guard_reviews" = "$reviews_json" ] && [ "$guard_inline" = "$coderabbit_inline_json" ] && [ "$guard_comments" = "$comments_json" ]; then
+                    # The review body currently proves only a claimed head/file
+                    # count. No trusted immutable comparison/manifest verifier is
+                    # wired here. A wakeup or a well-formed marker is not proof.
+                    echo "ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available; continuing bounded CodeRabbit polling."
+                  else
+                    echo "Review evidence changed during verification; rechecking before acceptance."
+                  fi
                 fi
-
-                echo "Codex fallback has not recorded a clean current-head result yet."
-              else
-                echo "No completed CodeRabbit review yet; fallback is not active before an availability failure or bounded timeout."
-              fi
-            else
-              if [ "$attempt" -ge 20 ]; then
-                fallback_eligible=true
-                echo "CodeRabbit high-risk availability timeout reached; exact-head Codex fallback will be allowed on the next poll."
-              else
-                echo "No completed CodeRabbit review for current head yet; high-risk path remains CodeRabbit-only while waiting for a review or provider signal."
               fi
             fi
+            echo "Waiting for valid CodeRabbit evidence; silence, timeout, and Codex do not authorize a fallback."
 
             sleep 15
           done
 
-          if [ "$fallback_eligible" = "true" ]; then
-            echo "Refused: no acceptable CodeRabbit or Codex fallback decision was recorded for the current head within the gate window."
-          else
-            echo "Refused: no acceptable CodeRabbit decision was recorded for the current head within the gate window."
-          fi
+          echo "Refused: no acceptable exact-head review decision within the gate window."
           exit 1
