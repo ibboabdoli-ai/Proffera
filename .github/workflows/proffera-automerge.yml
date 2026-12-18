@@ -131,20 +131,66 @@ jobs:
           # decision. A withdrawn or changed result requires a fresh evaluation.
           primary_coderabbit_snapshot() {
             local route="$1" reviews="$2" inline="$3" comments="$4"
-            jq -cen --arg route "$route" --arg sha "$head_sha" --arg marker "$coderabbit_marker" \
-              --argjson reviews "$reviews" --argjson inline "$inline" --argjson comments "$comments" '
+            # Feed paginated arrays as data on stdin, not as executable argv.
+            printf '%s\n' "$reviews" "$inline" "$comments" |
+              jq -ces --arg route "$route" --arg sha "$head_sha" --arg marker "$coderabbit_marker" '
+                def valid_comment:
+                  (.id | type == "number" and . > 0) and
+                  (.created_at | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"));
+                def admissible_clean($request_time):
+                  select(.user.login == "coderabbitai[bot]")
+                  | select($request_time != "")
+                  | select((.created_at // "") >= $request_time)
+                  | (.body // "") as $body
+                  | select(
+                      ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
+                      and ($body | test("(^|[\\r\\n])[[:space:]]*(@[A-Za-z0-9-]+[[:space:]]+)?Final exact-head review is complete for[[:space:]]+`?" + $sha + "`?\\.[[:space:]]*($|[\\r\\n])"))
+                      and ($body | test("(^|[\\r\\n])[[:space:]]*I found no issues\\.[[:space:]]*($|[\\r\\n])"))
+                      and (($body | test("Review limit reached|Review rate[ -]?limited|rate[ -]?limit|Action not completed|Review skipped|temporarily unavailable|service unavailable|incomplete|did not complete"; "i")) | not)
+                    )
+                  ;
+                # A mere SHA mention is not a decision. A separate
+                # authenticated, head-bound status still needs reevaluation.
+                def material_head_status:
+                  (.body // "") as $body
+                  | ($body | contains($sha))
+                    and (
+                      ($body | test("(^|[\\r\\n])<!-- CodeRabbit quota exact-head: " + $sha + " -->($|[\\r\\n])"))
+                      or ($body | test("(^|[\\r\\n])[[:space:]]*(@[A-Za-z0-9-]+[[:space:]]+)?Final exact-head review is complete for[[:space:]]+`?" + $sha + "`?\\.[[:space:]]*($|[\\r\\n])"))
+                      or (
+                        ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
+                        and ($body | test("Review limit reached|Review rate[ -]?limited|rate[ -]?limit|Action not completed|Review skipped|temporarily unavailable|service unavailable|incomplete|did not complete|changes requested|[1-9][0-9]*[[:space:]]+actionable[[:space:]]+(findings?|comments?|issues?)"; "i"))
+                      )
+                    );
+                def clean_evidence($comments):
+                  [$comments[] | select(.user.login == "github-actions[bot]" and
+                    (.body // "") == ($marker + "\n@coderabbitai review"))] as $requests
+                  | if ($requests | length) == 0 or (all($requests[]; valid_comment) | not)
+                    then error("missing or malformed trusted request")
+                    else ($requests | sort_by(.created_at, .id) | last) as $request
+                    | [$comments[] | admissible_clean($request.created_at)] as $receipts
+                    | if ($receipts | length) == 0 or (all($receipts[]; valid_comment) | not)
+                      then error("missing or malformed qualifying clean receipt")
+                      else ($receipts | sort_by(.created_at, .id) | last) as $receipt
+                      | {
+                          request: $request,
+                          receipt: $receipt,
+                          # Keep head-bound CodeRabbit discussion in the snapshot
+                          # so a related update still requires reevaluation.
+                          related: ([$comments[] | select(.user.login == "coderabbitai[bot]" and
+                            .id != $receipt.id and material_head_status)] | sort_by(.id))
+                        }
+                      end
+                    end;
                 if ($route != "approval" and $route != "clean-comment")
-                   or ($reviews | type) != "array" or ($inline | type) != "array" or ($comments | type) != "array"
+                   or length != 3 or (all(.[]; type == "array") | not)
                 then error("incomplete primary review evidence")
-                else {
+                else . as [$reviews, $inline, $comments] | {
                   reviews: ($reviews | map(select(.user.login == "coderabbitai[bot]" and .commit_id == $sha
                     and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.id)),
                   "inline": ($inline | map(select(.user.login == "coderabbitai[bot]"
                     and (.original_commit_id // .commit_id) == $sha)) | sort_by(.id)),
-                  comments: (if $route != "clean-comment" then [] else $comments | map(select(
-                    .user.login == "coderabbitai[bot]" or
-                    (.user.login == "github-actions[bot]" and (.body // "") == ($marker + "\n@coderabbitai review"))
-                  )) | sort_by(.id) end)
+                  comments: (if $route != "clean-comment" then [] else clean_evidence($comments) end)
                 } end
               '
           }

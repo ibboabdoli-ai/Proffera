@@ -6,10 +6,18 @@ const workflow = readFileSync('.github/workflows/proffera-automerge.yml', 'utf8'
 const script = workflow.split('        run: |\n')[1]!.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
 const head = 'a'.repeat(40);
 const liveApproval = {id: 1, user: {login: 'coderabbitai[bot]'}, commit_id: head, state: 'APPROVED'};
-const liveComment = {id: 2, user: {login: 'coderabbitai[bot]'}, body: 'Synthetic current-head clean review receipt'};
-const trustedRequest = {id: 3, user: {login: 'github-actions[bot]'}, body: `<!-- proffera-coderabbit-final-review-request:${head} -->\n@coderabbitai review`};
+const requestTime = '2026-03-02T10:00:00Z';
+const receiptTime = '2026-03-02T10:01:00Z';
+const invocation = '<!-- CodeRabbit review command invocation: v2:' + 'c'.repeat(64) + ' -->';
+const liveComment = {id: 2, user: {login: 'coderabbitai[bot]'}, body: [
+  invocation, 'Final exact-head review is complete for `' + head + '`.', 'I found no issues.',
+].join('\n'), created_at: receiptTime, updated_at: receiptTime};
+const trustedRequest = {id: 3, user: {login: 'github-actions[bot]'}, body: `<!-- proffera-coderabbit-final-review-request:${head} -->\n@coderabbitai review`, created_at: requestTime, updated_at: requestTime};
 const liveInline = {id: 4, user: {login: 'coderabbitai[bot]'}, original_commit_id: head, body: 'Synthetic review finding'};
 const unrelated = {id: 5, user: {login: 'someone'}, body: 'Unrelated issue comment'};
+const unrelatedBot = {id: 5, user: {login: 'coderabbitai[bot]'}, body: invocation + '\nAnalysis note about documentation only', created_at: '2026-03-02T10:02:00Z'};
+const benignHeadNote = {...unrelatedBot, id: 6, body: invocation + '\nDocumentation analysis for ' + head};
+const relatedBot = {...unrelatedBot, id: 7, body: invocation + '\nAction not completed for ' + head};
 
 const stream = (rows: unknown) => Array.isArray(rows) ? rows.map(row=>JSON.stringify(row)).join("\n") : String(rows);
 
@@ -52,7 +60,7 @@ function run(route: 'approval'|'clean-comment', options: {
 describe('positive primary evidence immediately before the exact-head merge', () => {
   it('still accepts the existing unchanged primary routes without another provider', () => {
     expect(run('approval')).toBe(0);
-    expect(run('clean-comment', {comments:[liveComment,trustedRequest,unrelated]})).toBe(0);
+    expect(run('clean-comment', {comments:[liveComment,trustedRequest,unrelated,unrelatedBot,benignHeadNote]})).toBe(0);
   });
   it.each([
     [], [{...liveApproval,state:'DISMISSED'}], [{...liveApproval,state:'CHANGES_REQUESTED'}],
@@ -64,14 +72,41 @@ describe('positive primary evidence immediately before the exact-head merge', ()
     expect(run('clean-comment', {comments:[trustedRequest]})).toBe(7);
     expect(run('clean-comment', {comments:[liveComment]})).toBe(7);
     expect(run('clean-comment', {comments:[{...liveComment,body:'Later edit'},trustedRequest]})).toBe(7);
+    expect(run('clean-comment', {comments:[{...liveComment,body:liveComment.body + '\nUpdated unrelated footer'},trustedRequest]})).toBe(7);
+    expect(run('clean-comment', {comments:[{...liveComment,id:7},trustedRequest]})).toBe(7);
+    expect(run('clean-comment', {comments:[liveComment,trustedRequest,{...trustedRequest,id:8,created_at:'2026-03-02T10:03:00Z'}]})).toBe(7);
+    expect(run('clean-comment', {comments:[liveComment,{...trustedRequest,updated_at:receiptTime}]})).toBe(7);
+    expect(run('clean-comment', {comments:[liveComment,trustedRequest,relatedBot]})).toBe(7);
   });
   it('refuses new primary findings, unavailable evidence or absent accepted snapshot', () => {
     expect(run('approval', {inline:[liveInline]})).toBe(7);
+    expect(run('clean-comment', {inline:[liveInline]})).toBe(7);
+    expect(run('clean-comment', {reviews:[{...liveApproval,state:'CHANGES_REQUESTED'}]})).toBe(7);
+    expect(run('clean-comment', {comments:'not valid JSON'})).toBe(7);
     expect(run('approval', {fail:'reviews'})).toBe(7);
     expect(run('approval', {fail:'inline'})).toBe(7);
     expect(run('clean-comment', {fail:'comments'})).toBe(7);
     expect(run('approval', {omitSnapshot:true})).toBe(7);
   });
+  it('parses a long ordinary issue discussion from stdin, keeping only relevant current-head evidence', () => {
+    const helper = script.match(/^primary_coderabbit_snapshot\(\) \{[\s\S]*?^\}/m)![0];
+    const longDiscussion = Array.from({length: 40}, (_, n) =>
+      ({...unrelatedBot, id: 100 + n, body: 'Documentation analysis note. '.repeat(180)}));
+    const result = spawnSync('bash', ['-c', [
+      'set -euo pipefail', helper,
+      'coderabbit_marker="<!-- proffera-coderabbit-final-review-request:$head_sha -->"',
+      'history="$(cat)"',
+      'primary_coderabbit_snapshot clean-comment "[]" "[]" "$history"',
+      'primary_coderabbit_snapshot approval "[]" "[]" "$history"',
+    ].join('\n')], {encoding:'utf8', env:{...process.env, head_sha:head},
+      input:JSON.stringify([...longDiscussion,liveComment,trustedRequest])});
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    const [clean, approval] = result.stdout.trim().split('\n').map(line=>JSON.parse(line));
+    expect(clean.comments).toEqual({request:trustedRequest,receipt:liveComment,related:[]});
+    expect(approval.comments).toEqual([]);
+  });
+
   it('checks evidence after owner and thread revalidation, before the match-head merge', () => {
     const recheck=script.indexOf('if ! primary_coderabbit_still_valid; then');
     expect(recheck).toBeGreaterThan(script.lastIndexOf('if ! review_threads_resolved; then'));
