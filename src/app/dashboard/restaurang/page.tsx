@@ -5,7 +5,7 @@ import {
   DONIS_LUXURY_FALLBACK_SITE,
 } from "@/lib/donis-luxury-fallback";
 import { getRestaurantAdmin } from "@/lib/restaurant-site-db";
-import { getDashboardGalleryItems } from "@/lib/website-gallery-db";
+import { getDashboardGalleryItems, getDashboardImageUrlsById } from "@/lib/website-gallery-db";
 import {
   canManageWorkspaceSettings,
   getUserWorkspaceAccess,
@@ -80,6 +80,25 @@ export default async function RestaurantAdminPage() {
     ).values(),
   ];
 
+  // The gallery is capped at 200. Keep saved plates selectable without
+  // expanding the gallery or the other photo pickers.
+  const listed = new Set([...referenceItems, ...images].map((item) => item.id));
+  const missing = new Map(
+    site.draft.dishes.flatMap(({ carouselImage }) =>
+      carouselImage && !listed.has(carouselImage.id)
+        ? [[carouselImage.id, carouselImage.alt] as const]
+        : [],
+    ),
+  );
+  const missingGalleryIds = Array.from(missing.keys()).filter(
+    (id) => !DONIS_LUXURY_FALLBACK_IMAGES[id],
+  );
+  const urls = await getDashboardImageUrlsById(missingGalleryIds);
+  const extraPlates = Array.from(missing).flatMap(([id, alt]) => {
+    const url = DONIS_LUXURY_FALLBACK_IMAGES[id] || urls[id];
+    return url ? [{ id, alt, url }] : [];
+  });
+
   const referenceHeroImage = DONIS_LUXURY_FALLBACK_SITE.media.hero
     ? DONIS_LUXURY_FALLBACK_IMAGES[DONIS_LUXURY_FALLBACK_SITE.media.hero.id]
     : undefined;
@@ -89,6 +108,7 @@ export default async function RestaurantAdminPage() {
   return (
     <RestaurantEditor
       initial={site}
+      extraPlates={extraPlates}
       images={[
         ...referenceItems,
         ...images
