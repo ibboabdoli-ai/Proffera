@@ -362,9 +362,11 @@ describe('current formal CodeRabbit decision on the ReviewForge route', () => {
 describe('independent source verification before ReviewForge fallback merge', () => {
   it('refuses the fallback route without a trusted independent coverage verifier', () => {
     const start = script.indexOf('# Revalidate the exact-head fallback and absence of fresh findings');
-    const end = script.indexOf('merge_output="$(gh pr merge', start);
+    const end = script.indexOf("# Revalidate per-PR owner authorization after the final remote", start);
+    const merge = script.indexOf('merge_output="$(gh pr merge', end);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
+    expect(merge).toBeGreaterThan(end);
     const route = script.slice(start, end);
     expect(route).toContain('if [ "${reviewforge_fallback_used:-no}" = "yes" ]; then');
     expect(route).toMatch(/refuse "Refused: independent ReviewForge immutable head\/base\/merge-base and full-coverage proof is unavailable\."\s+fi\s*$/);

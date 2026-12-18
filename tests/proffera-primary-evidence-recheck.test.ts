@@ -107,10 +107,15 @@ describe('positive primary evidence immediately before the exact-head merge', ()
     expect(approval.comments).toEqual([]);
   });
 
-  it('checks evidence after owner and thread revalidation, before the match-head merge', () => {
+  it('checks evidence after threads and completes owner authorization last before match-head merge', () => {
     const recheck=script.indexOf('if ! primary_coderabbit_still_valid; then');
+    const owner=script.indexOf('final_pr_json="$(gh pr view');
+    const admitted=script.indexOf('summary "- Fresh exact-head owner authorization revalidated immediately before merge"');
+    const merge=script.indexOf('merge_output="$(gh pr merge');
     expect(recheck).toBeGreaterThan(script.lastIndexOf('if ! review_threads_resolved; then'));
-    expect(recheck).toBeGreaterThan(script.indexOf('Fresh exact-head owner authorization revalidated'));
-    expect(recheck).toBeLessThan(script.indexOf('merge_output="$(gh pr merge'));
+    expect(owner).toBeGreaterThan(recheck);
+    expect(admitted).toBeGreaterThan(owner);
+    expect(merge).toBeGreaterThan(admitted);
+    expect(script.slice(admitted,merge)).not.toMatch(/\bgh\s+(api|pr|issue|workflow)\b/);
   });
 });

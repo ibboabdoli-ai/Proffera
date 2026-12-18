@@ -812,29 +812,6 @@ jobs:
             fi
           fi
 
-          # Revalidate the mandatory per-PR human authorization after all waits
-          # and immediately before the match-head merge operation.
-          final_pr_json="$(gh pr view "$pr_number" --repo "$REPOSITORY" --json headRefOid,labels)"
-          final_head_sha="$(jq -r '.headRefOid' <<< "$final_pr_json")"
-          final_has_label="$(jq -r '.labels[].name' <<< "$final_pr_json" | grep -Fxq 'ibbo-approved' && echo yes || echo no)"
-          if [ "$final_head_sha" != "$head_sha" ]; then
-            refuse "Refused: PR head moved after fresh owner authorization; current head is $final_head_sha, authorized head is $head_sha."
-          fi
-
-          final_approval_json="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/events?per_page=100" --jq '.[]' | jq -s '.')"
-          final_approval_actor="$(jq -r '[.[] | select(.event == "labeled" and .label.name == "ibbo-approved")] | sort_by(.created_at // "", .id // 0) | last | .actor.login // ""' <<< "$final_approval_json")"
-          final_owner_comments_json="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')"
-          final_owner_head_approval_count="$(count_unedited_owner_approvals "$final_owner_comments_json")"
-
-          if [ "$final_has_label" != "yes" ] \
-            || [ "$final_approval_actor" != "$HUMAN_APPROVER" ] \
-            || [ "$final_owner_head_approval_count" -eq 0 ]; then
-            refuse "Refused: fresh exact-head owner authorization was removed, edited, or otherwise invalid before merge."
-          fi
-
-          summary "- Fresh exact-head owner authorization revalidated immediately before merge"
-          summary ""
-
           # Applies to the CodeRabbit and ReviewForge routes alike.
           # Missing/malformed evidence and incomplete pagination fail closed.
           if ! review_threads_resolved; then
@@ -893,6 +870,30 @@ jobs:
             # merge-base provenance from the trusted repository.
             refuse "Refused: independent ReviewForge immutable head/base/merge-base and full-coverage proof is unavailable."
           fi
+
+          # Revalidate per-PR owner authorization after the final remote
+          # evidence reads. These reads and the exact-head merge are separate;
+          # this narrows but cannot eliminate authorization revocation races.
+          final_pr_json="$(gh pr view "$pr_number" --repo "$REPOSITORY" --json headRefOid,labels)"
+          final_head_sha="$(jq -r '.headRefOid' <<< "$final_pr_json")"
+          final_has_label="$(jq -r '.labels[].name' <<< "$final_pr_json" | grep -Fxq 'ibbo-approved' && echo yes || echo no)"
+          if [ "$final_head_sha" != "$head_sha" ]; then
+            refuse "Refused: PR head moved after fresh owner authorization; current head is $final_head_sha, authorized head is $head_sha."
+          fi
+
+          final_approval_json="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/events?per_page=100" --jq '.[]' | jq -s '.')"
+          final_approval_actor="$(jq -r '[.[] | select(.event == "labeled" and .label.name == "ibbo-approved")] | sort_by(.created_at // "", .id // 0) | last | .actor.login // ""' <<< "$final_approval_json")"
+          final_owner_comments_json="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')"
+          final_owner_head_approval_count="$(count_unedited_owner_approvals "$final_owner_comments_json")"
+
+          if [ "$final_has_label" != "yes" ] \
+            || [ "$final_approval_actor" != "$HUMAN_APPROVER" ] \
+            || [ "$final_owner_head_approval_count" -eq 0 ]; then
+            refuse "Refused: fresh exact-head owner authorization was removed, edited, or otherwise invalid before merge."
+          fi
+
+          summary "- Fresh exact-head owner authorization revalidated immediately before merge"
+          summary ""
 
           merge_output="$(gh pr merge "$pr_number" --repo "$REPOSITORY" --squash --delete-branch --match-head-commit "$head_sha" 2>&1)"
 

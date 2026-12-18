@@ -135,7 +135,7 @@ printf 'AI_REVIEW_OK\\n'
 
 function finalCodeRabbitGuardShellBlock() {
   const startMarker = '          if [ "$needs_ai_review" = "true" ]; then\n            final_reviews_json=';
-  const endMarker = "          # Revalidate the mandatory per-PR human authorization";
+  const endMarker = "          # Applies to the CodeRabbit and ReviewForge routes alike.";
   const start = workflow.indexOf(startMarker);
   const end = workflow.indexOf(endMarker, start);
   expect(start).toBeGreaterThanOrEqual(0);

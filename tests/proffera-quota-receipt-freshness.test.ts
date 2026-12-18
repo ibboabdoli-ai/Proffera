@@ -46,7 +46,7 @@ describe("ReviewForge quota receipt remains valid through the final freshness ch
   });
   it("uses the workflow guard directly before merge; clean primary routes do not need a fallback receipt", () => {
     const guard = script.indexOf('if [ "${reviewforge_fallback_used:-no}" = "yes" ] && ! reviewforge_quota_receipt_still_valid; then');
-    expect(guard).toBeGreaterThan(script.indexOf("Fresh exact-head owner authorization revalidated"));
+    expect(guard).toBeLessThan(script.indexOf('final_pr_json="$(gh pr view'));
     expect(guard).toBeGreaterThan(script.lastIndexOf("if ! review_threads_resolved; then"));
     expect(guard).toBeLessThan(script.indexOf('merge_output="$(gh pr merge'));
   });
