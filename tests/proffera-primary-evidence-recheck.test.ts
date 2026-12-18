@@ -22,7 +22,7 @@ const relatedBot = {...unrelatedBot, id: 7, body: invocation + '\nAction not com
 const stream = (rows: unknown) => Array.isArray(rows) ? rows.map(row=>JSON.stringify(row)).join("\n") : String(rows);
 
 function run(route: 'approval'|'clean-comment', options: {
-  reviews?: unknown; comments?: unknown; inline?: unknown; fail?: string; omitSnapshot?: boolean;
+  reviews?: unknown; comments?: unknown; inline?: unknown; fail?: string; omitSnapshot?: boolean; originalReviews?: unknown;
 } = {}) {
   const functions = ['primary_coderabbit_snapshot', 'primary_coderabbit_still_valid'].map(name => {
     const found = script.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'));
@@ -47,7 +47,7 @@ function run(route: 'approval'|'clean-comment', options: {
   ].join('\n')], {encoding:'utf8', env:{
     ...process.env, REPOSITORY:'example/test', pr_number:'11', head_sha:head, primary_review_route:route,
     OMIT_SNAPSHOT:options.omitSnapshot?'yes':'no', FAIL:options.fail??'',
-    ORIGINAL_REVIEWS:JSON.stringify(route==='approval'?[liveApproval]:[]),
+    ORIGINAL_REVIEWS:JSON.stringify(options.originalReviews??(route==='approval'?[liveApproval]:[])),
     ORIGINAL_COMMENTS:JSON.stringify(route==='clean-comment'?[liveComment,trustedRequest]:[]),
     REVIEWS:stream(options.reviews??(route==='approval'?[liveApproval]:[])),
     INLINE:stream(options.inline??[]),
@@ -67,6 +67,22 @@ describe('positive primary evidence immediately before the exact-head merge', ()
     [{...liveApproval,commit_id:'b'.repeat(40)}], ['bad transport data'],
   ].map(reviews=>({reviews})))('refuses primary approval when fresh evidence is no longer the accepted record (%j)', ({reviews}) => {
     expect(run('approval', {reviews})).toBe(7);
+  });
+  it('reevaluates one later canonical exact-head approval without replacing earlier evidence', () => {
+    const earlier = {...liveApproval, submitted_at: receiptTime};
+    const later = {...liveApproval, id: 8, submitted_at: '2026-03-02T10:04:00Z'};
+    const archived = {...later, id: 9, commit_id: 'b'.repeat(40), state: 'DISMISSED'};
+    expect(run('clean-comment', {reviews:[later, archived]})).toBe(0);
+    expect(run('approval', {originalReviews:[earlier], reviews:[earlier,later]})).toBe(0);
+    for (const reviews of [
+      [earlier], [archived, {...later, submitted_at: requestTime}],
+      [{...later, submitted_at: '2026-03-02T24:04:00Z'}],
+      [{...later, id: 8.25}], [{...later, state:'DISMISSED'}], [{...later, state:'CHANGES_REQUESTED'}],
+      [later,{...later,id:9}], [{...later, id:8},{...later,id:8}],
+    ]) expect(run('clean-comment', {reviews})).toBe(7);
+    expect(run('approval', {originalReviews:[earlier], reviews:[later]})).toBe(7);
+    expect(run('clean-comment', {reviews:[later], comments:[liveComment,trustedRequest,relatedBot]})).toBe(7);
+    expect(run('clean-comment', {reviews:[later], inline:[liveInline]})).toBe(7);
   });
   it('refuses a missing or edited clean receipt or missing trusted request', () => {
     expect(run('clean-comment', {comments:[trustedRequest]})).toBe(7);

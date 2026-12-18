@@ -65,6 +65,7 @@ type CiReviewFixture = {
   laterReviews?: Array<Record<string, unknown>>;
   reviewsAfterHold?: Array<Record<string, unknown>>;
   comments?: Array<Record<string, unknown>>;
+  commentsOnFirstReread?: Array<Record<string, unknown>>;
   reactions?: Array<Record<string, unknown>>;
   inlineComments?: Array<Record<string, unknown>>;
   headSha?: string;
@@ -84,6 +85,7 @@ function runCiReviewFixture(fixture: CiReviewFixture) {
   const script = join(dir, "review-gate.sh");
   const stateFile = join(dir, "reviews-count");
   const headStateFile = join(dir, "head-count");
+  const commentStateFile = join(dir, "comment-count");
 
   writeFileSync(fakeGh, `#!/usr/bin/env bash
 set -euo pipefail
@@ -106,7 +108,14 @@ if [[ "$args" == *"/pulls/801/reviews?per_page=100"* ]]; then
   exit 0
 fi
 if [[ "$args" == *"/issues/801/comments?per_page=100"* ]]; then
-  printf '%s\\n' "$FAKE_COMMENTS"
+  count=0
+  [ -f "$FAKE_COMMENT_STATE" ] && count="$(cat "$FAKE_COMMENT_STATE")"
+  printf '%s' "$((count + 1))" > "$FAKE_COMMENT_STATE"
+  if [ "$count" -eq 1 ] && [ -n "$FAKE_COMMENTS_FIRST_REREAD" ]; then
+    printf '%s\\n' "$FAKE_COMMENTS_FIRST_REREAD"
+  else
+    printf '%s\\n' "$FAKE_COMMENTS"
+  fi
   exit 0
 fi
 if [[ "$args" == *"/issues/comments/42/reactions?per_page=100"* ]]; then
@@ -165,6 +174,8 @@ ${ciReviewGateShellBlock()}
       FAKE_LATER_REVIEWS: toNdjson(fixture.laterReviews ?? fixture.firstReviews),
       FAKE_REVIEWS_AFTER_HOLD: toNdjson(fixture.reviewsAfterHold),
       FAKE_COMMENTS: toNdjson(fixture.comments),
+      FAKE_COMMENTS_FIRST_REREAD: toNdjson(fixture.commentsOnFirstReread),
+      FAKE_COMMENT_STATE: commentStateFile,
       FAKE_REACTIONS: toNdjson(fixture.reactions),
       FAKE_INLINE_COMMENTS: toNdjson(fixture.inlineComments),
       FAKE_INITIAL_HEAD_SHA: fixture.headSha ?? reviewHead,
@@ -813,6 +824,29 @@ describe("tooling safety contract", () => {
     expect(result.stdout).toContain("continuing bounded CodeRabbit polling.");
     expect(result.stdout).toContain("CodeRabbit completed a non-blocking review for the current head.");
   });
+
+  it("discards a changed valid provisional quota receipt and polls for primary evidence only", () => {
+    const comments = quotaComments();
+    const laterPrimary = {
+      id: 7003, user: { login: "coderabbitai[bot]" }, commit_id: reviewHead,
+      state: "APPROVED", submitted_at: "2026-08-31T10:06:00Z",
+    };
+    const fixture = {
+      changedFiles: largeSafeChange(), comments, firstReviews: [reviewForge()], failOnPost: true,
+      commentsOnFirstReread: [...comments, {id: 44, user: {login: "coderabbitai[bot]"},
+        body: "Documentation analysis note", created_at: "2026-08-31T10:05:00Z", updated_at: "2026-08-31T10:05:00Z"}],
+    };
+    const later = runCiReviewFixture({ ...fixture, reviewsAfterHold: [reviewForge(), laterPrimary] });
+    expect(later.status, later.stdout + later.stderr).toBe(0);
+    expect(later.stdout).toContain("Changed preliminary quota receipt discarded");
+    expect(later.stdout).toContain("CodeRabbit completed a non-blocking review for the current head.");
+    const held = runCiReviewFixture(fixture);
+    expect(held.status, held.stdout + held.stderr).toBe(1);
+    expect(held.stdout).toContain("no acceptable exact-head review decision within the gate window");
+    const missing = runCiReviewFixture({ ...fixture, commentsOnFirstReread: codeRabbitRequestComments() });
+    expect(missing.status, missing.stdout + missing.stderr).toBe(1);
+    expect(missing.stdout).toContain("quota evidence disappeared or could not be read");
+  }, 60000);
 
   it("honors formal dismissal on both CI evidence routes, including a changed decision on reread", () => {
     const dismissed = { id: 21, user: { login: "coderabbitai[bot]" }, commit_id: reviewHead,

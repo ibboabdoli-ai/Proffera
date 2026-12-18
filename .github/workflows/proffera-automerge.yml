@@ -204,7 +204,39 @@ jobs:
               comments="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')" || return 1
             fi
             snapshot="$(primary_coderabbit_snapshot "$primary_review_route" "$reviews" "$inline" "$comments")" || return 1
-            [ "$snapshot" = "$primary_review_snapshot" ]
+            if [ "$snapshot" = "$primary_review_snapshot" ]; then
+              return 0
+            fi
+
+            # Reevaluate this fresh observation once, strictly for one new
+            # authenticated same-head approval. No evidence may be removed,
+            # edited, replaced, or newly blocking. Keep the original route,
+            # request/receipt ordering and all later owner/head checks.
+            printf '%s\n' "$primary_review_snapshot" "$snapshot" |
+              jq -es --arg route "$primary_review_route" '
+                def canonical_review:
+                  (.id | type == "number" and . > 0 and floor == .)
+                  and (.submitted_at | type == "string" and
+                    (try (fromdateiso8601 | todateiso8601) catch "") == .);
+                . as [$prior, $fresh]
+                | ($fresh.reviews - $prior.reviews) as $added
+                | (length == 2 and
+                  $fresh.comments == $prior.comments and
+                  $fresh.inline == [] and $prior.inline == [] and
+                  ($prior.reviews - $fresh.reviews) == [] and
+                  ($added | length) == 1 and
+                  (($fresh.reviews | length) == (($prior.reviews | length) + 1)) and
+                  (($fresh.reviews | map(.id) | unique | length) == ($fresh.reviews | length)) and
+                  all($fresh.reviews[]; canonical_review) and
+                  $added[0].state == "APPROVED" and
+                  all($prior.reviews[]; .submitted_at < $added[0].submitted_at) and
+                  if $route == "clean-comment" then
+                    $fresh.comments.related == [] and
+                    $fresh.comments.request.created_at <= $fresh.comments.receipt.created_at and
+                    $fresh.comments.receipt.created_at < $added[0].submitted_at
+                  else $route == "approval" and ($prior.reviews | length) > 0
+                  end)
+              ' >/dev/null
           }
 
           # A current formal change request remains blocking even without an

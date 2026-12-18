@@ -970,12 +970,13 @@ jobs:
                   fi
                   guard_inline="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
                   guard_comments="$(gh api --paginate "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
-                  if ! guard_quota_receipt="$(reviewforge_quota_receipt_snapshot "$guard_comments")" ||
-                    [ "$guard_quota_receipt" != "$quota_receipt" ]; then
-                    echo "Refused: exact-head CodeRabbit quota evidence changed, disappeared, or could not be read before acceptance."
+                  if ! guard_quota_receipt="$(reviewforge_quota_receipt_snapshot "$guard_comments")"; then
+                    echo "Refused: exact-head CodeRabbit quota evidence disappeared or could not be read before acceptance."
                     exit 1
                   fi
-                  if [ "$guard_reviews" = "$reviews_json" ] && [ "$guard_inline" = "$coderabbit_inline_json" ] && [ "$guard_comments" = "$comments_json" ]; then
+                  if [ "$guard_quota_receipt" != "$quota_receipt" ]; then
+                    echo "Changed preliminary quota receipt discarded; continuing bounded CodeRabbit polling."
+                  elif [ "$guard_reviews" = "$reviews_json" ] && [ "$guard_inline" = "$coderabbit_inline_json" ] && [ "$guard_comments" = "$comments_json" ]; then
                     # The review body currently proves only a claimed head/file
                     # count. No trusted immutable comparison/manifest verifier is
                     # wired here. A wakeup or a well-formed marker is not proof.
