@@ -98,7 +98,7 @@ function signals(log) {
     line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s+/, "").replace(/\u001b\[[0-9;]*m/g, ""));
   const result = new Set();
   for (const line of lines) {
-    if (/^Refused: (?:CI head |gate head |review gate became stale;|clean CodeRabbit comment became stale;|Codex fallback became stale;)/.test(line))
+    if (/^Refused: (?:CI head |gate head |review gate became stale;|clean CodeRabbit comment became stale;|(?:Codex|ReviewForge) fallback became stale;)/.test(line))
       result.add("stale_evidence");
     if (/^(?:Machine-observed CodeRabbit availability failure;|CodeRabbit (?:high-risk )?availability timeout reached;)/.test(line))
       result.add("provider_unavailable");

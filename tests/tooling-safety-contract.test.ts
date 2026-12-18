@@ -63,6 +63,7 @@ type CiReviewFixture = {
   reportedFileCount?: number;
   firstReviews?: Array<Record<string, unknown>>;
   laterReviews?: Array<Record<string, unknown>>;
+  reviewsAfterHold?: Array<Record<string, unknown>>;
   comments?: Array<Record<string, unknown>>;
   reactions?: Array<Record<string, unknown>>;
   inlineComments?: Array<Record<string, unknown>>;
@@ -96,6 +97,8 @@ if [[ "$args" == *"/pulls/801/reviews?per_page=100"* ]]; then
   [ -f "$FAKE_REVIEW_STATE" ] && count="$(cat "$FAKE_REVIEW_STATE")"
   if [ "$count" -eq 0 ]; then
     printf '%s\\n' "$FAKE_FIRST_REVIEWS"
+  elif [ "$count" -ge 2 ] && [ -n "$FAKE_REVIEWS_AFTER_HOLD" ]; then
+    printf '%s\\n' "$FAKE_REVIEWS_AFTER_HOLD"
   else
     printf '%s\\n' "$FAKE_LATER_REVIEWS"
   fi
@@ -160,6 +163,7 @@ ${ciReviewGateShellBlock()}
       FAKE_REPORTED_FILE_COUNT: String(reportedFileCount),
       FAKE_FIRST_REVIEWS: toNdjson(fixture.firstReviews),
       FAKE_LATER_REVIEWS: toNdjson(fixture.laterReviews ?? fixture.firstReviews),
+      FAKE_REVIEWS_AFTER_HOLD: toNdjson(fixture.reviewsAfterHold),
       FAKE_COMMENTS: toNdjson(fixture.comments),
       FAKE_REACTIONS: toNdjson(fixture.reactions),
       FAKE_INLINE_COMMENTS: toNdjson(fixture.inlineComments),
@@ -762,8 +766,17 @@ describe("tooling safety contract", () => {
     for (const fixture of [base, { ...base, firstReviews: [shapeOnlyReview] }]) {
       const held = runCiReviewFixture(fixture);
       expect(held.status, held.stdout + held.stderr).toBe(1);
-      expect(held.stdout).toContain("ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available.");
+      expect(held.stdout).toContain("ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available;");
+      expect(held.stdout).toContain("Refused: no acceptable exact-head review decision within the gate window.");
     }
+
+    const contradictory = reviewForge({
+      body: reviewForge().body.toString().replace("Review summary.", "Review summary.\n2 actionable finding(s)."),
+    });
+    const stillWaiting = runCiReviewFixture({ ...base, firstReviews: [contradictory] });
+    expect(stillWaiting.status).toBe(1);
+    expect(stillWaiting.stdout).not.toContain("ReviewForge fallback held until independent");
+    expect(stillWaiting.stdout).toContain("Refused: no acceptable exact-head review decision within the gate window.");
 
     for (const delta of [
       { comments: fallbackComments() },
@@ -786,6 +799,20 @@ describe("tooling safety contract", () => {
       expect(refused.status, JSON.stringify(delta) + "\n" + refused.stdout + refused.stderr).toBe(1);
     }
   }, 60000);
+
+  it("continues the same polling window for a later exact-head CodeRabbit approval when ReviewForge is on hold", () => {
+    const laterPrimary = {
+      id: 7003, user: { login: "coderabbitai[bot]" }, commit_id: reviewHead,
+      state: "APPROVED", submitted_at: "2026-08-31T10:06:00Z",
+    };
+    const result = runCiReviewFixture({
+      changedFiles: largeSafeChange(), comments: quotaComments(), firstReviews: [reviewForge()],
+      reviewsAfterHold: [reviewForge(), laterPrimary], failOnPost: true,
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain("continuing bounded CodeRabbit polling.");
+    expect(result.stdout).toContain("CodeRabbit completed a non-blocking review for the current head.");
+  });
 
   it("honors formal dismissal on both CI evidence routes, including a changed decision on reread", () => {
     const dismissed = { id: 21, user: { login: "coderabbitai[bot]" }, commit_id: reviewHead,

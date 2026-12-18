@@ -154,6 +154,16 @@ describe("Supervisor A1 deterministic metrics", () => {
     expect(classifyAttempt(r, jobs, {1: at(2) + " Refused: gate head abc is stale; current PR head is def."})).toEqual(["stale_evidence"]);
   });
 
+  it("classifies both historical and current stale fallback log messages without mistaking shell echo for runtime evidence", () => {
+    const r = run(1, 1, "ci", {conclusion: "failure"});
+    const jobs = [job(1, "E2E public smoke", 1, 10, {conclusion: "failure"})];
+    for (const reviewer of ["Codex", "ReviewForge"]) {
+      const refusal = `Refused: ${reviewer} fallback became stale; current PR head is fresh, gate head is old.`;
+      expect(classifyAttempt(r, jobs, {1: at(2) + " " + refusal})).toEqual(["stale_evidence"]);
+      expect(classifyAttempt(r, jobs, {1: at(2) + ` echo "${refusal}"`})).toEqual(["unknown"]);
+    }
+  });
+
   it("reports queued zero-job historical runs as unknown, not active work", () => {
     const result = metrics(attempt(run(1, 1, "planner", {status: "queued", conclusion: null})));
     expect(result.planner).toMatchObject({success: 0, unknown: 1, model_executions: 0});

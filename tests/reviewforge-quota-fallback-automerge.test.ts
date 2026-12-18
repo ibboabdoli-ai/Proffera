@@ -264,6 +264,14 @@ describe.each(['reviewforge_approval_count', 'final_bot_approvals'] as const)(
       const body=decisionMarker+'\n<!-- reviewforge-full-coverage:' + decisionHead + ':2 -->\n## ReviewForge AI review\n\nFull review coverage: 2 eligible file(s); 0 generated or non-code file(s) ignored. Review summary.\n\n10 actionable finding(s). AI suggestions may contain mistakes; verify before merging.';
       expect(actualReviewForgeApprovalCount(selector,[botReview(1,'APPROVED',{body})])).toBe(0);
     });
+    it('rejects contradictory or duplicated counts before the canonical zero footer', () => {
+      const control = botReview(1, 'APPROVED');
+      expect(actualReviewForgeApprovalCount(selector, [control])).toBe(1);
+      for (const duplicate of ['2 actionable finding(s).', '1 actionable finding.', '0 actionable finding(s).']) {
+        const body = control.body.replace('Review summary.', 'Review summary.\n' + duplicate);
+        expect(actualReviewForgeApprovalCount(selector, [{...control, body}])).toBe(0);
+      }
+    });
     it('revokes an older approval on a later same-SHA CHANGES_REQUESTED', () => {
       expect(actualReviewForgeApprovalCount(selector, [
         botReview(1, 'APPROVED'), botReview(2, 'CHANGES_REQUESTED'),

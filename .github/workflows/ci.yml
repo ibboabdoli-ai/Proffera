@@ -938,7 +938,8 @@ jobs:
                   | (last // {})
                   | if .state == "APPROVED"
                       and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
-                      and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging."))
+                      and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.")
+                        and ([match("[0-9]+[[:blank:]]+actionable[[:blank:]]+finding(\\(s\\)|s)?\\."; "gi")] | length == 1))
                     then 1 else 0 end
                 ' <<< "$reviews_json")"
                 reviewforge_inline_count="$(jq -r --arg sha "$HEAD_SHA" '
@@ -978,14 +979,14 @@ jobs:
                     # The review body currently proves only a claimed head/file
                     # count. No trusted immutable comparison/manifest verifier is
                     # wired here. A wakeup or a well-formed marker is not proof.
-                    echo "Refused: no acceptable CodeRabbit decision; ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available."
-                    exit 1
+                    echo "ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available; continuing bounded CodeRabbit polling."
+                  else
+                    echo "Review evidence changed during verification; rechecking before acceptance."
                   fi
-                  echo "Review evidence changed during verification; rechecking before acceptance."
                 fi
               fi
             fi
-            echo "Waiting for valid CodeRabbit or quota-qualified ReviewForge evidence; silence, timeout, and Codex do not authorize a fallback."
+            echo "Waiting for valid CodeRabbit evidence; silence, timeout, and Codex do not authorize a fallback."
 
             sleep 15
           done

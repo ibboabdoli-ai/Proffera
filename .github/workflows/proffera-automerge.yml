@@ -673,7 +673,8 @@ jobs:
               | (last // {})
               | if .state == "APPROVED"
                   and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
-                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging."))
+                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.")
+                    and ([match("[0-9]+[[:blank:]]+actionable[[:blank:]]+finding(\\(s\\)|s)?\\."; "gi")] | length == 1))
                 then 1 else 0 end
             ' <<< "$reviewforge_fallback_reviews")"
                 reviewforge_inline_count="$(jq -r --arg sha "$head_sha" '
@@ -851,7 +852,8 @@ jobs:
               | (last // {})
               | if .state == "APPROVED"
                   and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
-                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging."))
+                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.")
+                    and ([match("[0-9]+[[:blank:]]+actionable[[:blank:]]+finding(\\(s\\)|s)?\\."; "gi")] | length == 1))
                 then 1 else 0 end
             ' <<< "$final_bot_reviews")"
             final_bot_findings="$(jq -r --arg sha "$head_sha" '

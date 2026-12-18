@@ -60,7 +60,7 @@ describe("current-head review admission parity", () => {
     expect(clean).toBeGreaterThan(initial);
     expect(clean).toBeLessThan(ci.indexOf('echo "CodeRabbit completed a clean exact-head PR comment'));
     expect(quota).toBeGreaterThan(clean);
-    const fallbackHold = ci.indexOf('echo "Refused: no acceptable CodeRabbit decision; ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available."');
+    const fallbackHold = ci.indexOf('echo "ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available; continuing bounded CodeRabbit polling."');
     expect(quota).toBeLessThan(fallbackHold);
     expect(ci).not.toContain('echo "ReviewForge approved all');
     const finalReceipt = ci.indexOf('reviewforge_quota_receipt_snapshot "$guard_comments"');
