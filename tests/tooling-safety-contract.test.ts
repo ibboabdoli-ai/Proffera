@@ -540,7 +540,8 @@ describe("tooling safety contract", () => {
       }],
       failOnPost: true,
     });
-    expect(preRequestInlineFinding.status).toBe(0);
+    expect(preRequestInlineFinding.status).toBe(1);
+    expect(preRequestInlineFinding.stdout).toContain("CodeRabbit posted current-head review findings");
 
     const reviewSubmission = runCiReviewFixture({
       changedFiles: ".github/workflows/ci.yml",
@@ -754,11 +755,15 @@ describe("tooling safety contract", () => {
     };
   }
 
-  it("requires complete independent exact-head ReviewForge evidence after authenticated quota", () => {
+  it("holds ReviewForge fallback even with otherwise qualifying exact-head bot evidence while independent source verification is unavailable", () => {
     const base = { changedFiles: largeSafeChange(), comments: quotaComments(), firstReviews: [reviewForge()], failOnPost: true };
-    const accepted = runCiReviewFixture(base);
-    expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
-    expect(accepted.stdout).toContain("after authenticated CodeRabbit quota evidence");
+    const sourceMarker = "<!-- reviewforge-source:v1:" + reviewHead + ":" + "b".repeat(40) + ":" + "c".repeat(40) + ":" + "d".repeat(64) + " -->";
+    const shapeOnlyReview = reviewForge({ body: reviewForge().body.toString().replace("## ReviewForge AI review", sourceMarker + "\n## ReviewForge AI review") });
+    for (const fixture of [base, { ...base, firstReviews: [shapeOnlyReview] }]) {
+      const held = runCiReviewFixture(fixture);
+      expect(held.status, held.stdout + held.stderr).toBe(1);
+      expect(held.stdout).toContain("ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available.");
+    }
 
     for (const delta of [
       { comments: fallbackComments() },

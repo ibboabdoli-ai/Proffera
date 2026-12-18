@@ -81,16 +81,16 @@ describe('ReviewForge CodeRabbit-quota fallback merge safety', () => {
 
 // This executes the exact workflow shell function with synthetic GraphQL
 // responses. No GitHub calls or paid model requests are made by these tests.
-const reviewThreadsPayload = (nodes: Array<{ isResolved?: boolean }>, hasNextPage = false) =>
-  JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage } } } } } });
+const reviewThreadsPayload = (nodes: Array<{ isResolved?: boolean }>, hasNextPage = false, endCursor?: string) =>
+  JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage, endCursor } } } } } });
 
-function evaluateReviewThreadGate(payload: string, githubFailure = false): number | null {
+function evaluateReviewThreadGate(payload: string, githubFailure = false, secondPage = ''): number | null {
   const gateFunction = script.match(/^review_threads_resolved\(\) \{[\s\S]*?^\}/m)?.[0];
   expect(gateFunction).toBeDefined();
   const command = [
     'set -euo pipefail',
     gateFunction ?? '',
-    'gh() { if [ "$GH_FAIL" = "1" ]; then return 44; fi; printf "%s\n" "$THREADS_JSON"; }',
+    'gh() { if [ "$GH_FAIL" = "1" ]; then return 44; fi; case "$*" in *"after=page-two"*) [ -n "$SECOND_PAGE" ] || return 45; printf "%s\n" "$SECOND_PAGE";; *"after="*) return 46;; *) printf "%s\n" "$THREADS_JSON";; esac; }',
     'review_threads_resolved',
   ].join('\n');
   const result = spawnSync('bash', ['-c', command], {
@@ -101,6 +101,7 @@ function evaluateReviewThreadGate(payload: string, githubFailure = false): numbe
       pr_number: '1002',
       GH_FAIL: githubFailure ? '1' : '0',
       THREADS_JSON: payload,
+      SECOND_PAGE: secondPage,
     },
   });
   return result.status;
@@ -128,6 +129,14 @@ describe('real pre-merge unresolved review thread gate', () => {
     ['GraphQL error', JSON.stringify({ errors: [{message: 'access denied'}], data: {repository: {pullRequest: {reviewThreads: {nodes: [{isResolved: true}], pageInfo: {hasNextPage: false}}}}} })],
   ])('refuses %s', (_reason, payload) => {
     expect(evaluateReviewThreadGate(payload)).not.toBe(0);
+  });
+
+  it('follows the cursor and requires a complete resolved second page', () => {
+    const first = reviewThreadsPayload(Array.from({ length: 100 }, () => ({isResolved: true})), true, 'page-two');
+    expect(evaluateReviewThreadGate(first, false, reviewThreadsPayload([{isResolved: true}]))).toBe(0);
+    expect(evaluateReviewThreadGate(first, false, reviewThreadsPayload([{isResolved: false}]))).not.toBe(0);
+    expect(evaluateReviewThreadGate(first, false, first)).not.toBe(0);
+    expect(evaluateReviewThreadGate(first)).not.toBe(0);
   });
 
   it('refuses a GitHub GraphQL transport failure', () => {
@@ -175,6 +184,10 @@ describe('exact-HEAD CodeRabbit quota provenance (offline, no paid calls)', () =
     expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead), 'attacker[bot]')])).toBe('');
     expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead), 'coderabbitai[bot]', '2026-11-20T13:59:00Z')])).toBe('');
   });
+  it('does not infer request-before-quota from equal timestamps', () => {
+    expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead), 'coderabbitai[bot]', quotaRequestedAt)])).toBe('');
+  });
+
   it('rejects a completed review even if quota is mentioned', () => {
     expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead, 'Action performed', 'Review rate limited.'))])).toBe('');
     expect(realQuotaSelectorTime([quotaComment(quotaText(quotaHead, 'Action not completed', 'Included review limit reached.'))])).toBe('');
@@ -244,6 +257,7 @@ describe.each(['reviewforge_approval_count', 'final_bot_approvals'] as const)(
     it('requires the approval to follow the matched quota event', () => {
       const approval=botReview(5,'APPROVED');
       expect(actualReviewForgeApprovalCount(selector,[approval],'2026-11-21T12:10:00Z')).toBe(0);
+      expect(actualReviewForgeApprovalCount(selector,[approval],approval.submitted_at)).toBe(0);
       expect(actualReviewForgeApprovalCount(selector,[approval],'2026-11-21T12:04:00Z')).toBe(1);
     });
     it('rejects a nonzero findings count ending in zero', () => {
@@ -309,5 +323,69 @@ describe('real owner approval jq exact-content selector', () => {
     ], { encoding: 'utf8', input: JSON.stringify(comments) });
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split('\n')).toEqual(['canonical-lf', 'canonical-crlf']);
+  });
+});
+
+describe('current formal CodeRabbit decision on the ReviewForge route', () => {
+  function decision(reviews: unknown[]) {
+    const helpers = ['primary_coderabbit_not_dismissed', 'primary_coderabbit_allows_fallback'].map(name =>
+      script.match(new RegExp('^' + name + '\\(\\) \\{[\\s\\S]*?^\\}', 'm'))?.[0]);
+    expect(helpers.every(Boolean)).toBe(true);
+    return spawnSync('bash', ['-c', [
+      'set -euo pipefail',
+      ...helpers,
+      'primary_coderabbit_allows_fallback "$REVIEWS"',
+    ].join('\n')], {encoding: 'utf8', env: {...process.env, head_sha: decisionHead, REVIEWS: JSON.stringify(reviews)}}).status;
+  }
+  const cr = (id: number, state: string, submitted_at = '2026-11-21T12:01:00Z') =>
+    ({id, state, submitted_at, user: {login: 'coderabbitai[bot]'}, commit_id: decisionHead});
+
+  it('requires an explicitly later formal approval to clear a current request', () => {
+    expect(decision([])).toBe(0);
+    expect(decision([cr(1, 'CHANGES_REQUESTED')])).not.toBe(0);
+    expect(decision([cr(1, 'CHANGES_REQUESTED'), cr(2, 'APPROVED')])).not.toBe(0);
+    expect(decision([cr(1, 'CHANGES_REQUESTED'), cr(2, 'APPROVED', '2026-11-21T12:02:00Z')])).toBe(0);
+    expect(decision([cr(3, 'DISMISSED')])).not.toBe(0);
+    expect(decision([{...cr(4, 'APPROVED'), id: null}])).not.toBe(0);
+  });
+
+  it('uses the checked clean-comment snapshot and checks fallback decisions after thread pagination', () => {
+    const merge = script.indexOf('merge_output="$(gh pr merge');
+    const pageGate = script.indexOf('if ! review_threads_resolved; then');
+    const fallbackGuard = script.indexOf('if ! primary_coderabbit_allows_fallback "$final_bot_reviews";');
+    expect(fallbackGuard).toBeGreaterThan(pageGate);
+    expect(fallbackGuard).toBeLessThan(merge);
+    expect(script).toMatch(/primary_review_route=clean-comment\n\s+reviews_json="\$guard_reviews_json"/);
+  });
+});
+
+describe('independent source verification before ReviewForge fallback merge', () => {
+  it('refuses the fallback route without a trusted independent coverage verifier', () => {
+    const start = script.indexOf('# Revalidate the exact-head fallback and absence of fresh findings');
+    const end = script.indexOf('merge_output="$(gh pr merge', start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const route = script.slice(start, end);
+    expect(route).toContain('if [ "${reviewforge_fallback_used:-no}" = "yes" ]; then');
+    expect(route).toMatch(/refuse "Refused: independent ReviewForge immutable head\/base\/merge-base and full-coverage proof is unavailable\."\s+fi\s*$/);
+  });
+
+  it.each([
+    ['coderabbit_inline_count', 'coderabbit_inline_json'],
+    ['final_bot_findings', 'final_bot_inline'],
+  ] as const)('counts exact-head CodeRabbit findings regardless of request time (%s)', (selector, variable) => {
+    const begin = script.indexOf(selector + '="$(jq -r');
+    const expressionStart = script.indexOf(" '", begin) + 2;
+    const expressionEnd = script.indexOf("' <<< " + String.fromCharCode(34) + '$' + variable + String.fromCharCode(34) + ')"', expressionStart);
+    expect(begin).toBeGreaterThan(0);
+    expect(expressionStart).toBeGreaterThan(begin);
+    expect(expressionEnd).toBeGreaterThan(expressionStart);
+    const finding = {user: {login: 'coderabbitai[bot]'}, original_commit_id: decisionHead, created_at: '2026-01-01T10:00:00Z'};
+    const unrelated = {...finding, original_commit_id: 'b'.repeat(40)};
+    const run = spawnSync('jq', ['-r', '--arg', 'sha', decisionHead, script.slice(expressionStart, expressionEnd)],
+      {encoding: 'utf8', input: JSON.stringify([finding, unrelated])});
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe(0);
+    expect(run.stdout.trim()).toBe('1');
   });
 });

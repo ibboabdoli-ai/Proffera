@@ -767,7 +767,7 @@ ${reviewHead}
       }],
     });
     expect(preRequestInlineFinding.status).toBe(0);
-    expect(preRequestInlineFinding.stdout).toContain("AI_REVIEW_OK");
+    expect(preRequestInlineFinding.stdout).toContain("CodeRabbit posted current-head review findings; review acceptance is blocked.");
 
     const summaryBody = `<!-- recent_review_start -->\nNo actionable comments were generated in the recent review.\n${reviewHead}\n<!-- recent_review_end -->`;
     const editedSummary = {

@@ -684,12 +684,12 @@ jobs:
                 def valid_timestamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
                 def valid_receipt: (.id | type == "number" and . > 0) and
                   (.created_at | valid_timestamp) and (.updated_at | valid_timestamp) and (.body | type == "string");
-                if type != "array" or ($request_time | valid_timestamp | not) or ($quota_time | valid_timestamp | not)
+                if type != "array" or ($request_time | valid_timestamp | not) or ($quota_time | valid_timestamp | not) or $quota_time <= $request_time
                 then error("incomplete CodeRabbit quota evidence")
                 else
                   [ .[] | select(.user.login == "github-actions[bot]" and
                       (.body // "") == ($request_marker + "\n@coderabbitai review")) | receipt ] as $requests
-                  | [ .[] | select(.user.login == "coderabbitai[bot]" and (.created_at // "") >= $request_time)
+                  | [ .[] | select(.user.login == "coderabbitai[bot]" and (.created_at // "") > $request_time)
                       | receipt ] as $replies
                   | if all($requests[]; valid_receipt) and all($replies[]; valid_receipt)
                       and any($requests[]; .created_at == $request_time)
@@ -837,12 +837,11 @@ jobs:
               | .created_at // empty
             ' <<< "$comments_json")"
             coderabbit_inline_json="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --jq '.[]' | jq -s '.')"
-            coderabbit_inline_count="$(jq -r --arg sha "$HEAD_SHA" --arg request_time "$coderabbit_request_time" '
+            coderabbit_inline_count="$(jq -r --arg sha "$HEAD_SHA" '
               [
                 .[]
                 | select(.user.login == "coderabbitai[bot]")
                 | select((.original_commit_id // .commit_id) == $sha)
-                | select(($request_time == "") or ((.created_at // "") >= $request_time))
               ]
               | length
             ' <<< "$coderabbit_inline_json")"
@@ -914,7 +913,7 @@ jobs:
                 [
                   .[]
                   | select(.user.login == "coderabbitai[bot]")
-                  | select($request_time != "" and (.created_at // "") >= $request_time)
+                  | select($request_time != "" and (.created_at // "") > $request_time)
                   | (.body // "") as $body
                   | select(
                       ($body | test("(^|[\\r\\n])<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->($|[\\r\\n])"))
@@ -933,7 +932,7 @@ jobs:
                     | select(.user.login == "reviewforge-ibbo-dev[bot]")
                     | select(.commit_id == $sha)
                     | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
-                    | select((.submitted_at // "") >= $request_time and (.submitted_at // "") >= $quota_time)
+                    | select((.submitted_at // "") > $request_time and (.submitted_at // "") > $quota_time)
                   ]
                   | sort_by(.submitted_at // "", .id // 0)
                   | (last // {})
@@ -976,8 +975,11 @@ jobs:
                     exit 1
                   fi
                   if [ "$guard_reviews" = "$reviews_json" ] && [ "$guard_inline" = "$coderabbit_inline_json" ] && [ "$guard_comments" = "$comments_json" ]; then
-                    echo "ReviewForge approved all $file_count changed files on the unchanged exact head after authenticated CodeRabbit quota evidence."
-                    exit 0
+                    # The review body currently proves only a claimed head/file
+                    # count. No trusted immutable comparison/manifest verifier is
+                    # wired here. A wakeup or a well-formed marker is not proof.
+                    echo "Refused: no acceptable CodeRabbit decision; ReviewForge fallback held until independent exact head/base/merge-base and full coverage verification is available."
+                    exit 1
                   fi
                   echo "Review evidence changed during verification; rechecking before acceptance."
                 fi
