@@ -167,6 +167,7 @@ function PriceInput({
 export function RestaurantEditor({
   initial,
   images: initialImages,
+  extraPlates = [],
   referenceHeroImage,
   referenceGalleryImages = [],
 }: {
@@ -178,6 +179,7 @@ export function RestaurantEditor({
     starter?: boolean;
   };
   images: Media[];
+  extraPlates?: Media[];
   referenceHeroImage?: string;
   referenceGalleryImages?: string[];
 }) {
@@ -434,10 +436,11 @@ export function RestaurantEditor({
     rotating = false,
   ) {
     const reset = locale === "en" ? "Use default photo" : "Använd standardbild";
+    const options = rotating ? [...images, ...extraPlates] : images;
     const currentImage = current
-      ? images.find((image) => image.id === current.id)
+      ? options.find((image) => image.id === current.id)
       : undefined;
-    const previewUrl = currentImage?.url || (rotating ? referenceUrl : undefined);
+    const previewUrl = currentImage?.url || (rotating && !current ? referenceUrl : undefined);
     const currentAlt =
       current?.alt[locale] || current?.alt.sv || current?.alt.en || "";
     return (
@@ -450,7 +453,7 @@ export function RestaurantEditor({
               ? "mx-auto size-48 rounded-full object-cover"
               : "aspect-[4/3] max-h-64 w-full rounded-xl object-cover"}
           />
-        ) : referenceUrl ? (
+        ) : !rotating && referenceUrl ? (
           <div className="rounded-xl border border-[#d9cfc1] bg-[#fffaf3] p-2">
             <img
               src={referenceUrl}
@@ -467,7 +470,7 @@ export function RestaurantEditor({
           value={current?.id ?? ""}
           aria-label={rotating ? rotatingPhotoLabel : "Välj befintlig bild"}
           onChange={(event) => {
-            const media = images.find((item) => item.id === event.target.value);
+            const media = options.find((item) => item.id === event.target.value);
             setPhoto(
               media
                 ? { id: media.id, alt: media.alt }
@@ -476,7 +479,12 @@ export function RestaurantEditor({
           }}
         >
           <option value="">{rotating ? reset : "Ingen bild"}</option>
-          {images.map((item) => (
+          {rotating && current && !currentImage && (
+            <option disabled value={current.id}>
+              {locale === "en" ? "Saved photo unavailable" : "Sparad bild saknas"}
+            </option>
+          )}
+          {options.map((item) => (
             <option key={item.id} value={item.id}>
               {item.alt[locale] || item.alt.sv || item.alt.en} · {item.id.slice(0, 8)}
             </option>

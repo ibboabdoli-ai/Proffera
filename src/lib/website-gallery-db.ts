@@ -73,6 +73,21 @@ export async function getDashboardGalleryItems() {
   return rows.map(mapItem);
 }
 
+export async function getDashboardImageUrlsById(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const access = await getUserWorkspaceAccess();
+  if (!access.ok || !canManageWorkspaceSettings(access)) return {};
+  const sql = getSql();
+  if (!sql) return {};
+
+  const rows = await sql`
+    select id::text, public_url from website_gallery_items
+    where workspace_id=${access.workspaceId}::uuid
+      and media_type='image' and id::text=any(${ids}::text[])
+  `;
+  return Object.fromEntries(rows.map((row) => [String(row.id), String(row.public_url)]));
+}
+
 export async function getPublishedGalleryItems(workspaceSlug: string) {
   const sql = getSql();
   if (!sql) return [];

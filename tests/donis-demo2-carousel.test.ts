@@ -37,7 +37,9 @@ function fixture(): RestaurantSite {
 
 function render(site: RestaurantSite | null, initialLang: "sv" | "en" = "sv") {
   const images = Object.fromEntries(
-    site?.dishes.map(({ image }) => [image!.id, `/gallery/${image!.id}`]) ?? [],
+    site?.dishes.flatMap(({ image, carouselImage }) =>
+      [image, carouselImage].flatMap((photo) => photo ? [[photo.id, `/gallery/${photo.id}`]] : []),
+    ) ?? [],
   );
   const html = renderToStaticMarkup(createElement(DonisTrattoriaLuxuryExperience, {
     site: site && projectPublicRestaurantSite(site), initialLang, images,
@@ -85,10 +87,10 @@ describe("Doni’s rotating menu", () => {
     expect(cards).not.toContain("/donis-plates/");
     expect(cards).toContain(`/gallery/${dish.image!.id}`);
 
-    dish.carouselImage = site.dishes[7].image;
+    dish.carouselImage = { id: "443d4388-8f0c-45cb-9a66-7b0fa80170a9", alt };
     const saved = restaurantSiteSchema.parse(JSON.parse(JSON.stringify(site)));
     const { carousel: custom, cards: normal } = render(saved);
-    expect(custom).toContain(`/gallery/${dish.carouselImage!.id}`);
+    expect(custom).toContain(`/gallery/${dish.carouselImage.id}`);
     expect(custom).not.toContain(plate);
     expect(normal).toEqual(cards);
     saved.dishes[0].carouselImage = null;
