@@ -25,7 +25,7 @@ describe('ReviewForge CodeRabbit-quota fallback merge safety', () => {
     expect(script).toContain('.commit_id == $sha');
     expect(script).toContain('.state == "CHANGES_REQUESTED"');
     expect(script).toContain('actionable finding');
-    expect(script).toContain('Full review coverage:');
+    expect(script).toContain('reviewforge-full-coverage:');
     expect(script).toContain('.submitted_at // ""');
   });
 
@@ -205,7 +205,7 @@ const botReview = (id: number, state: string, options: Partial<BotReview> = {}):
   commit_id: decisionHead,
   state,
   submitted_at: `2026-11-21T12:${String(id).padStart(2, '0')}:00Z`,
-  body: decisionMarker + '\nFull review coverage: 2 eligible file(s).\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.',
+  body: decisionMarker + '\n<!-- reviewforge-full-coverage:' + decisionHead + ':2 -->\n## ReviewForge AI review\n\nFull review coverage: 2 eligible file(s); 0 generated or non-code file(s) ignored. Review summary.\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.',
   ...options,
 });
 function actualReviewForgeApprovalCount(
@@ -228,6 +228,7 @@ function actualReviewForgeApprovalCount(
     '--arg', 'requested', decisionRequested,
     '--arg', 'request_time', decisionRequested,
     '--arg', 'quota_time', quotaTime,
+    '--arg', 'file_count', '2',
     expression,
   ], {encoding: 'utf8', input: JSON.stringify(reviews)});
   expect(run.error).toBeUndefined();
@@ -246,7 +247,7 @@ describe.each(['reviewforge_approval_count', 'final_bot_approvals'] as const)(
       expect(actualReviewForgeApprovalCount(selector,[approval],'2026-11-21T12:04:00Z')).toBe(1);
     });
     it('rejects a nonzero findings count ending in zero', () => {
-      const body=decisionMarker+'\nFull review coverage: 2 eligible file(s).\n\n10 actionable finding(s). AI suggestions may contain mistakes; verify before merging.';
+      const body=decisionMarker+'\n<!-- reviewforge-full-coverage:' + decisionHead + ':2 -->\n## ReviewForge AI review\n\nFull review coverage: 2 eligible file(s); 0 generated or non-code file(s) ignored. Review summary.\n\n10 actionable finding(s). AI suggestions may contain mistakes; verify before merging.';
       expect(actualReviewForgeApprovalCount(selector,[botReview(1,'APPROVED',{body})])).toBe(0);
     });
     it('revokes an older approval on a later same-SHA CHANGES_REQUESTED', () => {

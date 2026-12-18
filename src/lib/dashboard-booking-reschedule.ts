@@ -199,10 +199,10 @@ export async function rescheduleDashboardBooking(
         'Service job schedule synchronized with its booking.',
         jsonb_build_object(
           'source', 'dashboard_booking_reschedule',
-          'previous_starts_at', ${oldStart.toISOString()},
-          'previous_ends_at', ${oldEnd.toISOString()},
-          'starts_at', ${newStart.toISOString()},
-          'ends_at', ${newEnd.toISOString()}
+          'previous_starts_at', ${oldStart.toISOString()}::text,
+          'previous_ends_at', ${oldEnd.toISOString()}::text,
+          'starts_at', ${newStart.toISOString()}::text,
+          'ends_at', ${newEnd.toISOString()}::text
         )
       from updated_job
       returning id
@@ -226,10 +226,10 @@ export async function rescheduleDashboardBooking(
       jsonb_build_object(
         'source', 'dashboard_manual',
         'event_subtype', 'booking_rescheduled',
-        'previous_starts_at', ${oldStart.toISOString()},
-        'previous_ends_at', ${oldEnd.toISOString()},
-        'starts_at', ${newStart.toISOString()},
-        'ends_at', ${newEnd.toISOString()}
+        'previous_starts_at', ${oldStart.toISOString()}::text,
+        'previous_ends_at', ${oldEnd.toISOString()}::text,
+        'starts_at', ${newStart.toISOString()}::text,
+        'ends_at', ${newEnd.toISOString()}::text
       )
     from updated_booking
   `;

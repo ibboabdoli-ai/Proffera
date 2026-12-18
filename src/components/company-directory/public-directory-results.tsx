@@ -179,10 +179,15 @@ export function PublicDirectoryResults({
           const profileMedia = result.profile?.media;
           const trustedCardMedia = profileMedia
             && profileMedia.role !== "illustration"
-            && (profileMedia.kind === "image" || profileMedia.kind === "photo" || profileMedia.kind === "logo")
+            && profileMedia.role !== "logo"
+            && (profileMedia.kind === "image" || profileMedia.kind === "photo")
             ? profileMedia
             : null;
-          const logoUrl = result.profile?.logoUrl || (profileMedia?.role === "logo" ? profileMedia.url : "");
+          const logoMedia = profileMedia && profileMedia.role !== "illustration"
+            && (profileMedia.role === "logo" || profileMedia.kind === "logo") ? profileMedia : null;
+          const logoUrl = result.profile?.logoUrl || logoMedia?.url;
+          const logoAttribution = result.profile?.logoAttribution
+            || (logoMedia?.url === logoUrl ? logoMedia?.attribution : "");
           const reputation = result.profile?.reputation && result.profile.reputation.verifiedReviews > 0
             ? result.profile.reputation
             : null;
@@ -191,7 +196,7 @@ export function PublicDirectoryResults({
             <article key={result.id} className={`group shadow-card ${styles.resultCard}`}>
               <div
                 className={styles.resultVisual}
-                data-search-card-media={trustedCardMedia ? "true" : undefined}
+                data-search-card-media={trustedCardMedia || logoUrl ? "true" : undefined}
               >
                 <MarketplaceCompanyCover
                   name={result.companyName}
@@ -202,7 +207,10 @@ export function PublicDirectoryResults({
                   fallbackLabel={t.illustration}
                 />
                 <span className={styles.logoFloat}>
-                  <MarketplaceCompanyLogo name={result.companyName} url={logoUrl} size="sm" />
+                  <MarketplaceCompanyLogo name={result.companyName} url={logoUrl} size="sm" locale={locale} />
+                  {logoAttribution ? (
+                    <small className="block max-w-40 break-words rounded-md bg-surface px-1 text-[10px] leading-tight text-body">{logoAttribution}</small>
+                  ) : null}
                 </span>
                 {!trustedCardMedia ? (
                   <span className={styles.illustrationBadge}>{t.illustration}</span>

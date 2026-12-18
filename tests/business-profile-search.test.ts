@@ -284,6 +284,7 @@ describe("BusinessProfile Search projection", () => {
     expect(hydrated.results).toHaveLength(2);
     expect(hydrated.results[0].companyName).toBe("Alpha Rör & Värme");
     expect(hydrated.results[0].profile.media?.url).toBe("https://cdn.example/hero.jpg");
+    expect(hydrated.results[0].profile.logoUrl).toBe("https://cdn.example/logo.png");
     expect(hydrated.results[0].profile.canonicalServiceSlugs).toEqual(["vvs"]);
     expect(hydrated.results[0].profile.reputation).toEqual({ rating: 4.9, verifiedReviews: 12 });
     expect(hydrated.results[0].claimedWorkspaceSlug).toBe("alpha-workspace");

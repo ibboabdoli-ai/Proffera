@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { normalizeDirectoryPublicServiceQuery } from "@/components/company-directory/public-directory-copy";
 import { mapSniToDirectoryCategory } from "@/lib/company-directory-policy";
 import { resolveDirectoryServiceQuery } from "@/lib/company-directory-service-taxonomy";
 
@@ -14,7 +15,7 @@ describe("marketplace-first homepage contract", () => {
   it("opens with the customer need and sends search through the shared Directory flow", () => {
     const home = source("src/components/marketplace/marketplace-home.tsx");
 
-    expect(home).toContain("Vad behöver du hjälp med?");
+    expect(home).toContain('headline: ["Vad behöver", "du hjälp", "med?"]');
     expect(home).toContain("Hitta företag, boka tid eller få offerter – gratis.");
     expect(home).toContain("PublicDirectorySearchForm");
     expect(home).not.toContain("getCachedPublishedDirectoryLocationSuggestions");
@@ -26,7 +27,7 @@ describe("marketplace-first homepage contract", () => {
     const home = source("src/components/marketplace/marketplace-home.tsx");
 
     expect(home).toContain("Boka tid · Begär offert · Se omdömen");
-    expect(home).toContain("Företagsuppgifter verifierade");
+    expect(home).toContain("Verifierade företagsuppgifter");
     expect(home).not.toContain("En marknadsplats, tre vägar vidare");
   });
 
@@ -47,6 +48,16 @@ describe("marketplace-first homepage contract", () => {
       expect(resolveDirectoryServiceQuery(query)).not.toBeNull();
     }
     expect(home).not.toContain('query: "frisor"');
+  });
+
+  it.each([
+    ["sv", "Flytt & transport", "flytthjalp"],
+    ["en", "Moving & transport", "flytthjalp"],
+    ["sv", "Kyla & värmepumpar", "varmepump"],
+    ["en", "Cooling & heat pumps", "varmepump"],
+  ] as const)("resolves the %s homepage suggestion %s", (locale, label, slug) => {
+    const query = normalizeDirectoryPublicServiceQuery(label, locale);
+    expect(resolveDirectoryServiceQuery(query)).toMatchObject({ kind: "service", serviceSlug: slug });
   });
 
   it("supports the customer's hairdresser example through the shared taxonomy", () => {
@@ -90,16 +101,10 @@ describe("marketplace-first homepage contract", () => {
 
     expect(home).not.toContain("photo-1621905251189-08b45d6a269e");
     expect(home).not.toContain("photo-1581578731548-c64695cc6952");
-    expect(home).toContain('src="/marketplace/hero-electrician.jpg"');
-    expect(styles).toMatch(/@media \(min-width: 701px\) \{[\s\S]*?\.marketplaceSearch :global\(form\) \{[\s\S]*?align-items: start;/);
-    expect(styles).toContain(".marketplaceSearch :global(form > label:nth-child(1) > span:first-child)");
-    expect(styles).toContain(".marketplaceSearch :global(form > label:nth-child(2) > span:first-child)");
-    expect(styles).toContain("flex: 0 0 1.25rem;");
-    expect(styles).toContain("grid-template-columns: repeat(4, minmax(0, 1fr)) !important;");
-    expect(styles).toContain(".marketplaceSearch :global(form > label:nth-child(1))");
-    expect(styles).toContain(".marketplaceSearch :global(form > div:nth-child(3))");
+    expect(styles).toContain('/marketplace/carpenter-wide.webp');
+    expect(styles).toContain('/marketplace/carpenter-tall.webp');
     expect(styles).toContain("@media (max-width: 700px)");
-    expect(styles).toContain("grid-template-columns: 1fr !important;");
+    expect(form).toContain('<select name="radius"');
     expect(form).toContain('name="address"');
     expect(form).toContain('min={1} max={50}');
     expect(form).toContain("searchPublicDirectoryNearbyAction");
@@ -112,11 +117,10 @@ describe("marketplace-first homepage contract", () => {
     const styles = source("src/components/marketplace/marketplace-home.module.css");
 
     expect(home).toContain("serviceRail");
-    expect(home).toContain("PaintRoller");
-    expect(home).toContain("Snowflake");
-    expect(home).toContain("BadgeCheck");
-    expect(styles).toContain("--marketplace-navy: #0a2e63");
-    expect(styles).toContain("--marketplace-blue: #1469d8");
+    expect(home).toContain("serviceCategoryPhoto(null, category.query)");
+    expect(home).toContain("ShieldCheck");
+    expect(styles).toContain("--ink: #071e2e");
+    expect(styles).toContain("--paper: #fcf8f2");
     expect(styles).toContain("scroll-snap-type: x proximity");
     expect(styles).toContain("prefers-reduced-motion");
   });

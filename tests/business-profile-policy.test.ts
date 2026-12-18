@@ -293,6 +293,43 @@ describe("BusinessProfilePolicy", () => {
     });
   });
 
+  it("projects an approved directory logo on the search card and preserves the verified owner's logo", () => {
+    const directoryLogo = {
+      url: "/directory/approved-logo.png", kind: "logo", attribution: "Example AB", isActualBusinessMedia: true,
+    };
+    const unclaimed = input();
+    unclaimed.official.media = directoryLogo;
+    expect(projectBusinessProfileSearchCard(resolveBusinessProfilePolicy(unclaimed))).toMatchObject({
+      logoUrl: directoryLogo.url,
+      media: { role: "logo", attribution: "Example AB" },
+    });
+
+    const claimed = claimedInput();
+    claimed.official.media = directoryLogo;
+    claimed.owner = { ...claimed.owner!, heroImageUrl: "", featuredMediaUrl: "" };
+    expect(projectBusinessProfileSearchCard(resolveBusinessProfilePolicy(claimed)).logoUrl).toBe("/owner/logo.png");
+  });
+
+  it("resolves a cover and logo independently and never borrows unrelated workspace media", () => {
+    const candidate = claimedInput();
+    candidate.official.publishedLogo = { url: "/published/logo.png", attribution: "Public AB" };
+    const resolveCard = () => projectBusinessProfileSearchCard(resolveBusinessProfilePolicy(candidate));
+    expect(resolveCard()).toMatchObject({
+      media: { url: "/owner/hero.jpg" }, logoUrl: "/owner/logo.png", logoAttribution: "",
+    });
+    candidate.owner!.logoUrl = "";
+    expect(resolveCard()).toMatchObject({
+      media: { url: "/owner/hero.jpg" }, logoUrl: "/published/logo.png", logoAttribution: "Public AB",
+    });
+    candidate.owner!.logoUrl = "/private/logo.png";
+    candidate.owner!.workspaceId = "unrelated";
+    expect(resolveCard()).toMatchObject({
+      media: { url: "/directory/real-business.jpg" }, logoUrl: "/published/logo.png",
+    });
+    candidate.official.publishedLogo = null;
+    expect(resolveCard().logoUrl).toBe("");
+  });
+
   it("keeps SearchCard and SEO public-safe while MarketplaceProvider retains matching-only operational signals", () => {
     const profile = resolveBusinessProfilePolicy(claimedInput(true));
     const card = projectBusinessProfileSearchCard(profile);

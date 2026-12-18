@@ -257,6 +257,18 @@ describe("marketplace guest human-view tracking", () => {
     expect(sql).toHaveBeenCalledTimes(1);
   });
 
+  it("closes a selected winner link as soon as the quote is cancelled", async () => {
+    const sql = vi.fn(async () => [guestRow({
+      status: "responded",
+      quote_status: "cancelled",
+      offer_status: "selected",
+      price_kind: "fixed",
+    })]);
+    mocks.getSql.mockReturnValue(sql);
+
+    await expect(getMarketplaceGuestQuoteView("a".repeat(40))).resolves.toBeNull();
+  });
+
   it("does not expose winner contact after the winner token expires", async () => {
     const sql = vi.fn(async () => [guestRow({
       status: "responded",

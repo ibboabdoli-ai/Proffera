@@ -1,12 +1,12 @@
 "use client";
 
 import { ArrowRight, Globe2 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-import { ButtonLink } from "@/components/ui/button-link";
+import styles from "./marketplace-header.module.css";
+
 import {
   getAlternateLocalePath,
   getLocalizedRoute,
@@ -18,6 +18,7 @@ import {
 
 type HeaderProps = {
   locale: PublicLocale;
+  consumptionOnly?: boolean;
 };
 
 const marketplaceNavigation = {
@@ -35,14 +36,14 @@ const marketplaceNavigation = {
   ],
 } as const;
 
-export function Header({ locale }: HeaderProps) {
+export function Header({ locale, consumptionOnly = false }: HeaderProps) {
   const pathname = usePathname();
   const menuRef = useRef<HTMLDetailsElement>(null);
   const copy = localeCopy[locale];
   const marketplaceHome = pathname === "/" || pathname === "/en";
   const marketplaceSearch = pathname === "/foretag/listad" || pathname === "/en/companies";
   const marketplaceContext = marketplaceHome || marketplaceSearch || isAuthSurfacePath(pathname);
-  const navigation = marketplaceContext ? marketplaceNavigation[locale] : getPublicNavigation(locale);
+  const navigation = marketplaceContext ? marketplaceNavigation[locale] : getPublicNavigation(locale, consumptionOnly);
   const alternateLocalePath = getAlternateLocalePath(pathname);
   const homeHref = getLocalizedRoute("/", locale);
   const signupHref = getLocalizedRoute("/skapa-konto", locale);
@@ -61,154 +62,71 @@ export function Header({ locale }: HeaderProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") closeMenu();
+      if (event.key === "Escape" && menuRef.current?.open) {
+        closeMenu();
+        menuRef.current.querySelector("summary")?.focus();
+      }
     }
 
+    function handleOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) closeMenu();
+    }
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handleOutside);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handleOutside);
+    };
   }, []);
 
-  const marketplaceText = "text-[#0a2e63]";
-  const marketplaceHover = "hover:text-[#1469d8] focus-visible:text-[#1469d8]";
-
   return (
-    <header className={marketplaceContext
-      ? "sticky top-0 z-40 border-b border-[#dce4ee] bg-white/95 backdrop-blur-xl"
-      : "sticky top-0 z-40 border-b border-[#dce4ee]/80 bg-white/90 backdrop-blur-xl"
-    }>
-      <div
-        className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8"
-        style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}
-      >
-        <Link href={homeHref} className="flex items-center" aria-label={copy.homeLabel}>
-          <Image
-            src="/brand/proffera-logo.svg"
-            alt="Proffera"
-            width={184}
-            height={48}
-            priority
-            className="h-9 w-auto"
-          />
+    <header className={marketplaceHome || marketplaceSearch ? styles.header : styles.solidHeader}>
+      <div className={styles.bar} style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}>
+        <Link href={homeHref} aria-label={copy.homeLabel}>
+          <span className={styles.logo}>
+            <svg viewBox="0 0 49 32" fill="currentColor" aria-hidden="true">
+              <path d="M17 31 26 1h14c14 0 9 21-4 21h-7l-3 9zm14-16h5c4 0 6-7 2-7h-5zM10 5h16l-1 3H8zm-5 8h18l-1 3H3zm-4 8h19l-1 3H0z" fillRule="evenodd" />
+            </svg>
+            Proffera
+          </span>
         </Link>
-
-        <nav
-          className={`hidden items-center gap-7 text-sm font-semibold lg:flex ${marketplaceContext ? "text-[#22324c]" : "text-[#4f6178]"}`}
-          aria-label={copy.navigationLabel}
-        >
+        <nav className={styles.nav} aria-label={copy.navigationLabel}>
           {navigation.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={marketplaceContext
-                ? "transition hover:text-[#1469d8] focus:outline-none focus-visible:text-[#1469d8]"
-                : "transition hover:text-[#0a2e63] focus:outline-none focus-visible:text-[#0a2e63]"
-              }
-            >
-              {item.label}
-            </Link>
+            <Link key={item.href} href={item.href}>{item.label}</Link>
           ))}
         </nav>
-
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className={styles.actions}>
           {alternateLocalePath ? (
-            <a
-              href={alternateLocalePath}
-              aria-label={copy.languageLabel}
-              className={marketplaceContext
-                ? `inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-bold tracking-wide ${marketplaceText} ${marketplaceHover} focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]`
-                : "rounded-lg border border-[#cfdceb] px-2.5 py-2 text-xs font-bold tracking-wide text-[#0a2e63] transition hover:bg-[#eef5ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a2e63]"
-              }
-            >
-              {marketplaceContext ? <Globe2 className="h-4 w-4" aria-hidden="true" /> : null}
+            <a href={alternateLocalePath} aria-label={copy.languageLabel} className={styles.language}>
+              <Globe2 aria-hidden="true" />
               {locale === "en" ? "SV" : "EN"}
             </a>
           ) : null}
-
-          <Link
-            href={loginHref}
-            className={marketplaceContext
-              ? "inline-flex min-h-10 items-center justify-center rounded-lg border border-[#cfd9e7] bg-white px-4 text-sm font-bold text-[#0a2e63] transition hover:bg-[#f6f9fd] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]"
-              : "text-sm font-semibold text-[#0a2e63] transition hover:text-[#1469d8] focus:outline-none focus-visible:text-[#1469d8]"
-            }
-          >
-            {copy.loginLabel}
+          <Link href={loginHref}>{copy.loginLabel}</Link>
+          <Link href={primaryHref} className={styles.business}>
+            {primaryLabel}<ArrowRight aria-hidden="true" />
           </Link>
-
-          {marketplaceContext ? (
-            <Link
-              href={primaryHref}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#0a2e63] px-4 text-sm font-black !text-white transition hover:bg-[#082654] hover:!text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8] focus-visible:ring-offset-2"
-            >
-              {primaryLabel}<ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          ) : (
-            <ButtonLink href={primaryHref}>{primaryLabel}</ButtonLink>
-          )}
         </div>
 
         <details ref={menuRef} className="relative lg:hidden">
-          <summary className={marketplaceContext
-            ? "flex h-11 cursor-pointer list-none items-center rounded-xl border border-[#d7e0eb] px-4 text-sm font-semibold text-[#0a2e63] marker:hidden transition hover:bg-[#f6f9fd] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1469d8]"
-            : "flex h-11 cursor-pointer list-none items-center rounded-xl border border-[#d7e0eb] px-4 text-sm font-semibold text-[#0a2e63] marker:hidden transition hover:bg-[#eef5ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a2e63]"
-          }>
-            {copy.menuLabel}
+          <summary className={styles.toggle}>
+            <span className="sr-only">{copy.menuLabel}</span>
           </summary>
-
-          <div className={marketplaceContext
-            ? "absolute right-0 top-[3.25rem] w-72 rounded-2xl border border-[#dce4ee] bg-white p-3 shadow-xl shadow-[#0a2e63]/10"
-            : "absolute right-0 top-[3.25rem] w-72 rounded-2xl border border-[#dce4ee] bg-white p-3 shadow-xl shadow-[#0a2e63]/10"
-          }>
-            <nav className="grid gap-1" aria-label={copy.mobileNavigationLabel}>
-              {navigation.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={closeMenu}
-                  className={marketplaceContext
-                    ? "rounded-xl px-3 py-2.5 text-sm font-medium text-[#34465d] transition hover:bg-[#f6f9fd] hover:text-[#0a2e63]"
-                    : "rounded-xl px-3 py-2.5 text-sm font-medium text-[#40536c] transition hover:bg-[#f6f9fd] hover:text-[#0a2e63]"
-                  }
-                >
-                  {item.label}
-                </Link>
-              ))}
-              <Link
-                href={loginHref}
-                onClick={closeMenu}
-                className={marketplaceContext
-                  ? "rounded-xl px-3 py-2.5 text-sm font-semibold text-[#0a2e63] transition hover:bg-[#f6f9fd]"
-                  : "rounded-xl px-3 py-2.5 text-sm font-semibold text-[#0a2e63] transition hover:bg-[#f6f9fd]"
-                }
-              >
-                {copy.loginLabel}
+          <nav className={styles.dropdown} aria-label={copy.mobileNavigationLabel}>
+            {navigation.map((item) => (
+              <Link key={item.href} href={item.href} onClick={closeMenu}>
+                {item.label}<ArrowRight aria-hidden="true" />
               </Link>
-              {alternateLocalePath ? (
-                <a
-                  href={alternateLocalePath}
-                  onClick={closeMenu}
-                  className={marketplaceContext
-                    ? "rounded-xl px-3 py-2.5 text-sm font-semibold text-[#0a2e63] transition hover:bg-[#f6f9fd]"
-                    : "rounded-xl px-3 py-2.5 text-sm font-semibold text-[#0a2e63] transition hover:bg-[#f6f9fd]"
-                  }
-                >
-                  {locale === "en" ? "Svenska" : "English"}
-                </a>
-              ) : null}
-              {marketplaceContext ? (
-                <Link
-                  href={primaryHref}
-                  onClick={closeMenu}
-                  className="mt-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#0a2e63] px-4 text-sm font-black !text-white"
-                >
-                  {primaryLabel}<ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              ) : (
-                <ButtonLink href={primaryHref} onClick={closeMenu} className="mt-2 w-full">
-                  {primaryLabel}
-                </ButtonLink>
-              )}
-            </nav>
-          </div>
+            ))}
+            {alternateLocalePath ? (
+              <a href={alternateLocalePath} onClick={closeMenu}>
+                {locale === "en" ? "Svenska" : "English"}<Globe2 aria-hidden="true" />
+              </a>
+            ) : null}
+            <Link href={primaryHref} onClick={closeMenu} className={styles.menuCta}>
+              {primaryLabel}<ArrowRight aria-hidden="true" />
+            </Link>
+          </nav>
         </details>
       </div>
     </header>

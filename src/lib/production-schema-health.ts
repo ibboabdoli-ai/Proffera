@@ -27,6 +27,11 @@ export const REQUIRED_PRODUCTION_MIGRATIONS = [
   // Owner-only reversible booking archive requires its additive ledger and
   // tombstone tables in Production BEFORE publishing any dependent app code.
   "20261111_0078",
+  // Marketplace pilot code must not run before its outreach and cancellation
+  // database guards are installed and recorded in Production.
+  "20261201_0079",
+  "20261202_0080",
+  "20261214_0081",
 ] as const;
 
 type QueryExecutor = (

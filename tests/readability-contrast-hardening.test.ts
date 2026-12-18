@@ -32,8 +32,10 @@ describe("Readability and contrast hardening", () => {
     expect(css).toContain('[class~="bg-[#1469d8]"]');
     expect(css).toContain('[class~="bg-[#1769c2]"]');
     expect(css).toContain('[class~="bg-[#2f80ed]"]');
-    expect(header).toContain('bg-[#0a2e63] px-4 text-sm font-black !text-white');
-    expect(header).toContain("hover:!text-white");
+    const headerStyles = source("src/components/layout/marketplace-header.module.css");
+    expect(header).toContain("className={styles.menuCta}");
+    expect(headerStyles).toMatch(/\.dropdown a \{[^}]*color: #071e2e;/);
+    expect(headerStyles).toMatch(/\.dropdown \.menuCta \{[^}]*background: #071e2e;[^}]*color: #fff;/);
   });
 
   it("forces accessible white labels on Maria mauve CTA buttons and links, including iOS WebKit", () => {

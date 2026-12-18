@@ -116,9 +116,16 @@ export async function searchCompanyDirectory(
       join company_directory_services service
         on service.slug = relation.service_slug
        and service.is_active = true
+      left join company_directory_scb_enrichment scb
+        on scb.profile_id = profile.id
+       and scb.conflicts = '[]'::jsonb
       left join company_directory_business_locations location
         on location.profile_id = profile.id
        and location.is_public = true
+       and location.geocoded_at >= coalesce(
+         nullif(scb.provenance #>> '{workplaceChangedAt}', '')::timestamptz,
+         scb.last_synced_at
+       )
       where profile.publication_status in ('ready', 'published')
         and profile.is_active = true
         and profile.privacy_blocked = false

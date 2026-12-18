@@ -6,6 +6,7 @@ import { siteConfig } from "@/lib/site";
 type FooterProps = {
   locale: PublicLocale;
   marketplace?: boolean;
+  consumptionOnly?: boolean;
 };
 
 const marketplaceFooter = {
@@ -33,29 +34,25 @@ const marketplaceFooter = {
   },
 } as const;
 
-export function Footer({ locale, marketplace = false }: FooterProps) {
+export function Footer({ locale, marketplace = false, consumptionOnly = false }: FooterProps) {
   const copy = localeCopy[locale];
   const marketplaceCopy = marketplace ? marketplaceFooter[locale] : null;
-  const navigation = marketplaceCopy?.navigation ?? getPublicNavigation(locale);
+  const navigation = marketplaceCopy?.navigation ?? getPublicNavigation(locale, consumptionOnly);
   const description = marketplaceCopy?.description ?? copy.footerDescription;
   const status = marketplaceCopy?.status ?? copy.footerStatus;
 
-  const footerClass = marketplace
-    ? "border-t border-[#dce4ee] bg-white text-[#11213b]"
-    : "border-t border-[#082654] bg-[#0a2e63] text-white";
-  const secondaryText = marketplace ? "text-[#66758a]" : "text-white/70";
-  const tertiaryText = marketplace ? "text-[#7b8799]" : "text-white/55";
-  const linkClass = marketplace
-    ? "transition hover:text-[#1469d8] focus:outline-none focus-visible:text-[#1469d8]"
-    : "transition hover:text-white focus:outline-none focus-visible:text-white";
-  const dividerClass = marketplace ? "border-[#dce4ee]" : "border-white/10";
+  const footerClass = "bg-[#041d2b] text-white";
+  const secondaryText = "text-white/85";
+  const tertiaryText = "text-white/75";
+  const linkClass = "transition hover:!text-[#f7ce7d] focus-visible:!text-[#f7ce7d]";
+  const dividerClass = "border-white/15";
 
   return (
     <footer className={footerClass}>
       <div className={`mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 md:grid-cols-[1.5fr_0.75fr_0.75fr] lg:px-8 ${marketplace ? "py-9" : "py-12"}`}>
         <div>
           <Image
-            src={marketplace ? "/brand/proffera-logo.svg" : "/brand/proffera-logo-light.svg"}
+            src="/brand/proffera-logo-light.svg"
             alt={siteConfig.name}
             width={184}
             height={48}
@@ -67,6 +64,9 @@ export function Footer({ locale, marketplace = false }: FooterProps) {
           <p className={`mt-5 text-xs font-medium uppercase tracking-[0.16em] ${tertiaryText}`}>
             {status}
           </p>
+          <a href="https://www.trustpilot.com/review/proffera.se" className={`mt-3 inline-flex min-h-11 items-center text-sm underline underline-offset-4 ${secondaryText} ${linkClass}`}>
+            {locale === "en" ? "Proffera on Trustpilot" : "Proffera på Trustpilot"}
+          </a>
         </div>
 
         <div>
@@ -95,7 +95,7 @@ export function Footer({ locale, marketplace = false }: FooterProps) {
           </ul>
         </div>
       </div>
-      <div className={`border-t ${dividerClass} px-4 py-5 text-center text-xs ${marketplace ? "text-[#7b8799]" : "text-white/55"}`}>
+      <div className={`border-t ${dividerClass} px-4 py-5 text-center text-xs ${tertiaryText}`}>
         © {new Date().getFullYear()} Proffera. {copy.copyright}
       </div>
     </footer>

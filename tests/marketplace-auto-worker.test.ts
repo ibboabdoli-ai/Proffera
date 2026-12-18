@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getQueuePage: vi.fn(),
   getMatch: vi.fn(),
   getSummaries: vi.fn(),
+  getOutreachCandidates: vi.fn(),
   expireInvitation: vi.fn(),
   sendInvitation: vi.fn(),
   prepareRematch: vi.fn(),
@@ -26,6 +27,9 @@ vi.mock("@/features/matching/directory-guest-single", () => ({
 vi.mock("@/features/matching/marketplace-invitation-state", () => ({
   getMarketplaceInvitationSummaries: mocks.getSummaries,
   expirePastMarketplaceInvitation: mocks.expireInvitation,
+}));
+vi.mock("@/features/matching/marketplace-outreach-candidates", () => ({
+  getMarketplaceOutreachCandidates: mocks.getOutreachCandidates,
 }));
 vi.mock("@/lib/marketplace-guest-quote", () => ({
   sendMarketplaceGuestQuoteInvitation: mocks.sendInvitation,
@@ -130,6 +134,7 @@ describe("Marketplace Auto Worker", () => {
     mocks.getQueuePage.mockResolvedValue({ ok: true, rows: [queueRow()] });
     mocks.getMatch.mockResolvedValue({ ok: true, match: match() });
     mocks.getSummaries.mockResolvedValue(new Map([["11111111-1111-4111-8111-111111111111", summary()]]));
+    mocks.getOutreachCandidates.mockImplementation(async (_id: string, candidates: unknown[]) => candidates);
     mocks.expireInvitation.mockResolvedValue(undefined);
     mocks.sendInvitation.mockResolvedValue({ ok: true, invitationId: "invite-id" });
   });
@@ -144,6 +149,16 @@ describe("Marketplace Auto Worker", () => {
       wave: 1,
       baseUrl: "https://preview.proffera.test",
     }));
+  });
+
+  it("plans a lower-ranked approved recipient after applying the outreach policy", async () => {
+    mocks.getOutreachCandidates.mockResolvedValue([candidate(4)]);
+
+    const result = await processMarketplaceAutoWorker({ baseUrl: "https://preview.proffera.test" });
+
+    expect(result).toMatchObject({ ok: true, sent: 1 });
+    expect(mocks.sendInvitation).toHaveBeenCalledTimes(1);
+    expect(mocks.sendInvitation).toHaveBeenCalledWith(expect.objectContaining({ profileId: candidate(4).profileId }));
   });
 
   it("stops before Wave 1 when two offers already exist", async () => {

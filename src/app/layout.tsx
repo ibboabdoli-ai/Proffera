@@ -1,18 +1,25 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Hanken_Grotesk } from "next/font/google";
+import { DM_Serif_Display, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import { AnalyticsConsentControl } from "@/components/analytics/analytics-consent-control";
-import { PostHogAnalytics } from "@/components/analytics/posthog-analytics";
 import { PrimeViewGoogleAdsAnalytics } from "@/components/analytics/primeview-google-ads-analytics";
+import { isAndroidEmbeddedRequest } from "@/lib/android-embedded-subscriptions";
 import { AppShell } from "@/components/layout/app-shell";
 import { ServiceAiChatWidget } from "@/components/service-ai-chat-widget";
 import { PwaServiceWorker } from "@/components/pwa-service-worker";
 import { WebVitalsReporter } from "@/components/performance/web-vitals-reporter";
-import { resolvePostHogConfig } from "@/lib/analytics/posthog-privacy";
 import { siteConfig } from "@/lib/site";
 import { MARIA_PAYMENT_SHELL_HEADER } from "@/lib/maria-payment-standalone";
-import { isMariaHost, isAnalyticsPlatformHost, isPlatformHost, isPrimeViewHost } from "@/lib/public-site-domains";
+import { isMariaHost, isPlatformHost, isPrimeViewHost } from "@/lib/public-site-domains";
+
+const display = DM_Serif_Display({
+  preload: false,
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-marketplace-display",
+});
 
 const hankenGrotesk = Hanken_Grotesk({
   subsets: ["latin"],
@@ -84,6 +91,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const host = requestHeaders.get("host");
   const isCustomerSite = isPrimeViewHost(host);
   const isPlatformSite = isPlatformHost(host);
+  const consumptionOnly = isPlatformSite && isAndroidEmbeddedRequest(requestHeaders);
   // The proxy strips untrusted client markers and sets this only on an
   // exact Maria Swish booking page. Never apply the standalone shell to the
   // Proffera dashboard, platform host or any unrelated customer domain.
@@ -92,24 +100,19 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       || (process.env.VERCEL_ENV === "production"
         && isMariaHost(host)
         && process.env.PROFFERA_MARIA_PUBLIC_SITE_ENABLED === "true"));
-  const postHogConfig = mariaPaymentStandalone ? null : resolvePostHogConfig();
-  const shouldRenderAnalytics =
-    postHogConfig !== null && isAnalyticsPlatformHost(host, postHogConfig.environment);
   const isEnglishPublicSite = requestHeaders.get("x-proffera-locale") === "en";
   const documentLanguage = isCustomerSite ? "en-GB" : isEnglishPublicSite ? "en" : "sv";
 
   return (
-    <html lang={documentLanguage} className={isCustomerSite ? "primeview-site" : undefined}>
+    <html lang={documentLanguage} className={isCustomerSite ? "primeview-site" : mariaPaymentStandalone ? undefined : display.variable}>
       <body className={`${hankenGrotesk.variable}${isCustomerSite ? " primeview-site" : ""}`}>
         {mariaPaymentStandalone
           ? children
-          : isCustomerSite ? <main>{children}</main> : <AppShell>{children}</AppShell>}
+          : isCustomerSite ? <main>{children}</main> : <AppShell consumptionOnly={consumptionOnly}>{children}</AppShell>}
         {!mariaPaymentStandalone && !isCustomerSite && <PwaServiceWorker />}
-        {!mariaPaymentStandalone && !isCustomerSite && <ServiceAiChatWidget />}
-        {!mariaPaymentStandalone && isPlatformSite && <AnalyticsConsentControl />}
+        {!mariaPaymentStandalone && !isCustomerSite && !consumptionOnly && <ServiceAiChatWidget />}
         {!mariaPaymentStandalone && isCustomerSite && <AnalyticsConsentControl brand="primeview" />}
         {!mariaPaymentStandalone && isCustomerSite && <PrimeViewGoogleAdsAnalytics />}
-        {shouldRenderAnalytics && <PostHogAnalytics config={postHogConfig} />}
         {!mariaPaymentStandalone && isPlatformSite && <WebVitalsReporter />}
       </body>
     </html>

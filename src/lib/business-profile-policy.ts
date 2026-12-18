@@ -71,6 +71,7 @@ export type BusinessProfileOfficialSource = {
     city: string;
     municipality: string;
   };
+  publishedLogo?: { url: string; attribution: string } | null;
   media: null | {
     url: string;
     kind: string;
@@ -148,6 +149,7 @@ export type ResolvedBusinessProfile = {
     description: BusinessProfileResolvedText;
     categorySlug: string;
     media: ResolvedBusinessProfileMedia | null;
+    logo?: ResolvedBusinessProfileMedia | null;
   };
   location: {
     addressLine1: string;
@@ -201,6 +203,7 @@ export type SearchCardBusinessProjection = {
   municipality: string;
   media: ResolvedBusinessProfileMedia | null;
   logoUrl?: string;
+  logoAttribution?: string;
   canonicalServiceSlugs: string[];
   reputation: null | {
     rating: number;
@@ -353,10 +356,27 @@ function resolveServices(
     .filter((service): service is ResolvedBusinessProfileService => service !== null);
 }
 
+function resolveLogo(
+  official: BusinessProfileOfficialSource,
+  ownerLogoUrl: string,
+): ResolvedBusinessProfileMedia | null {
+  if (ownerLogoUrl) {
+    return { url: ownerLogoUrl, role: "logo", source: "owner", kind: "image", attribution: "" };
+  }
+  const published = official.publishedLogo ?? (
+    official.media?.kind === "logo" && official.media.isActualBusinessMedia ? official.media : null
+  );
+  if (!published || !text(published.url)) return null;
+  return {
+    url: text(published.url), role: "logo", source: "proffera", kind: "logo", attribution: text(published.attribution),
+  };
+}
+
 function resolveMedia(
   official: BusinessProfileOfficialSource,
   owner: BusinessProfileOwnerSource | null | undefined,
   ownerBound: boolean,
+  logo: ResolvedBusinessProfileMedia | null,
 ): ResolvedBusinessProfileMedia | null {
   const hero = ownerBound ? text(owner?.heroImageUrl) : "";
   if (hero) {
@@ -369,7 +389,7 @@ function resolveMedia(
   }
 
   const directoryMediaUrl = text(official.media?.url);
-  if (directoryMediaUrl && official.media?.isActualBusinessMedia) {
+  if (directoryMediaUrl && official.media?.isActualBusinessMedia && official.media.kind !== "logo") {
     return {
       url: directoryMediaUrl,
       role: "business_photo",
@@ -379,10 +399,7 @@ function resolveMedia(
     };
   }
 
-  const logo = ownerBound ? text(owner?.logoUrl) : "";
-  if (logo) {
-    return { url: logo, role: "logo", source: "owner", kind: "image", attribution: "" };
-  }
+  if (logo) return logo;
 
   if (directoryMediaUrl) {
     return {
@@ -439,6 +456,7 @@ export function resolveBusinessProfilePolicy(input: BusinessProfileResolveInput)
   const richWebsite = Boolean(entitlementBound && ownerBound && input.entitlements?.richWebsite);
   const onlineBooking = Boolean(entitlementBound && ownerBound && input.entitlements?.onlineBooking);
   const contact = normalizeContact(input.publicContact, directContact);
+  const logo = resolveLogo(input.official, ownerBound ? text(input.owner?.logoUrl) : "");
 
   return {
     identity: {
@@ -461,7 +479,8 @@ export function resolveBusinessProfilePolicy(input: BusinessProfileResolveInput)
       displayName: resolveTextField(input.official.displayName, input.owner?.companyName, ownerBound),
       description: resolveTextField(input.official.activityDescription, input.owner?.businessIntro, ownerBound),
       categorySlug: text(input.official.categorySlug),
-      media: resolveMedia(input.official, input.owner, ownerBound),
+      media: resolveMedia(input.official, input.owner, ownerBound, logo),
+      logo,
     },
     location: {
       addressLine1: contact.addressLine1,
@@ -529,7 +548,8 @@ export function projectBusinessProfileSearchCard(
     city: profile.location.city,
     municipality: profile.location.municipality,
     media: profile.presentation.media ? { ...profile.presentation.media } : null,
-    logoUrl: profile.presentation.media?.role === "logo" ? profile.presentation.media.url : "",
+    logoUrl: profile.presentation.logo?.url ?? "",
+    logoAttribution: profile.presentation.logo?.attribution ?? "",
     canonicalServiceSlugs: [...new Set(
       profile.services
         .map((service) => service.canonicalServiceSlug)

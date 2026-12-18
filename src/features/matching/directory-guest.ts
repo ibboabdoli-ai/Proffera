@@ -173,6 +173,19 @@ function safeOfficialRecipient(row: CandidateRow) {
   return email;
 }
 
+function readyForInvitations(candidate: DirectoryGuestCandidate) {
+  return candidate.coverageState === "confirmed_inside" && Boolean(candidate.recipientEmail)
+    && candidate.score >= MIN_AUTOMATION_SCORE;
+}
+
+function compareCandidates(left: DirectoryGuestCandidate, right: DirectoryGuestCandidate) {
+  return Number(readyForInvitations(right)) - Number(readyForInvitations(left))
+    || right.score - left.score
+    || (left.distanceKm ?? Number.POSITIVE_INFINITY) - (right.distanceKm ?? Number.POSITIVE_INFINITY)
+    || right.qualityScore - left.qualityScore
+    || left.companyName.localeCompare(right.companyName, "sv");
+}
+
 export function rankDirectoryGuestCandidates(
   lead: Pick<GuestLead, "category" | "service_type" | "city"> & Partial<Pick<GuestLead, "customer_latitude" | "customer_longitude">>,
   rows: CandidateRow[],
@@ -271,15 +284,12 @@ export function rankDirectoryGuestCandidates(
       contactBasis: recipientEmail ? "official_business_register" : null,
     };
     const existing = best.get(row.profileId);
-    if (!existing || candidate.score > existing.score) best.set(row.profileId, candidate);
+    if (!existing || compareCandidates(candidate, existing) < 0) best.set(row.profileId, candidate);
   }
 
   const ranked = [...best.values()]
     .filter((candidate) => candidate.score >= MIN_AUTOMATION_SCORE)
-    .sort((left, right) => right.score - left.score
-      || (left.distanceKm ?? Number.POSITIVE_INFINITY) - (right.distanceKm ?? Number.POSITIVE_INFINITY)
-      || right.qualityScore - left.qualityScore
-      || left.companyName.localeCompare(right.companyName, "sv"));
+    .sort(compareCandidates);
 
   if (!origin) return ranked.slice(0, 5);
 
@@ -297,7 +307,7 @@ export function directoryGuestMatchRadius(candidates: DirectoryGuestCandidate[])
   return MATCH_RADII_KM.find((radius) => furthest <= radius) ?? Math.ceil(furthest);
 }
 
-export async function getDirectoryGuestLeadMatches() {
+export async function getDirectoryGuestLeadMatches(reference = "") {
   const sql = getSql();
   if (!sql) return { ok: false as const, message: "Databasen är inte konfigurerad.", matches: [] as DirectoryGuestLeadMatch[] };
 
@@ -327,6 +337,7 @@ export async function getDirectoryGuestLeadMatches() {
         request.created_at::text
       from quote_requests request
       where request.status in ('submitted', 'pending_review', 'approved', 'matched', 'answered')
+        and (${reference} = '' or request.reference_id = ${reference})
       order by request.created_at desc
       limit 50
     `;
@@ -495,7 +506,7 @@ export async function getDirectoryGuestLeadMatches() {
                 '__unknown__'
               ),
               relation.service_slug
-            order by profile.quality_score desc, profile.display_name asc, profile.id asc
+            order by (service_area.radius_km is not null) desc, profile.quality_score desc, profile.display_name asc, profile.id asc
           ) as locality_service_rank
         from company_directory_profiles profile
         join company_directory_profile_services relation

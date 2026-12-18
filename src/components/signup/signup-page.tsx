@@ -6,6 +6,7 @@ import { SignupForm } from "@/components/signup/signup-form";
 import type { CheckoutPlanKey } from "@/lib/billing-plans";
 import { getServerSession } from "@/lib/auth-session";
 import { getSql } from "@/lib/db/server";
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 
 type SignupLocale = "sv" | "en";
 
@@ -41,6 +42,7 @@ const copy = {
 
 export async function SignupPage({ locale, initialPlan }: SignupPageProps) {
   const text = copy[locale];
+  const consumptionOnly = await isAndroidEmbeddedApp();
   const session = await getServerSession();
   const sql = getSql();
   let sessionUser: { name: string; email: string } | null = null;
@@ -84,12 +86,12 @@ export async function SignupPage({ locale, initialPlan }: SignupPageProps) {
               ))}
             </ul>
 
-            <div className={authStyles.linkRow}>
+            {!consumptionOnly && <div className={authStyles.linkRow}>
               <Link href={demoHref} className={authStyles.textLink}>{text.demo}</Link>
-            </div>
+            </div>}
           </div>
 
-          <SignupForm locale={locale} initialPlan={initialPlan} sessionUser={sessionUser} />
+          <SignupForm locale={locale} initialPlan={initialPlan} sessionUser={sessionUser} consumptionOnly={consumptionOnly} />
         </div>
       </section>
     </div>

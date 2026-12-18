@@ -70,6 +70,41 @@ afterEach(() => {
 });
 
 describe("Company Directory revalidation reliability", () => {
+  it("aborts both queued lookups and retry backoff at the cron cutoff without blocking later runs", async () => {
+    const callTimes: number[] = [];
+    const reset = Object.assign(new Error("socket reset"), { code: "ECONNRESET" });
+    installOutcomes([reset, { status: 200, body: { ok: true } }], callTimes);
+    const { createScbCompanyRegistryTransportFromEnv } = await loadTransport();
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
+    const transport = createScbCompanyRegistryTransportFromEnv({ deadlineAt: Date.now() + 20_000 })!;
+    expect(timeout).toHaveBeenCalledWith(18_000);
+    timeout.mockRestore();
+    const pending = Promise.allSettled([
+      transport.fetchCompany("5563115707"),
+      transport.fetchWorkplaces("5563115707"),
+      transport.fetchCompany("5563115707"),
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(httpsMock.request).toHaveBeenCalledTimes(1);
+    expect(httpsMock.request.mock.calls[0][1].signal).toBe(controller.signal);
+    controller.abort();
+    expect((await pending).map((outcome) => outcome.status)).toEqual(["rejected", "rejected", "rejected"]);
+
+    const future = createScbCompanyRegistryTransportFromEnv()!.fetchCompany("5563115707");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(future).resolves.toEqual({ ok: true });
+    expect(callTimes).toHaveLength(2);
+    expect(callTimes[1] - callTimes[0]).toBe(1_050);
+  });
+
+  it("never starts network work when only the persistence buffer remains", async () => {
+    const { createScbCompanyRegistryTransportFromEnv } = await loadTransport();
+    const transport = createScbCompanyRegistryTransportFromEnv({ deadlineAt: Date.now() + 2_000 })!;
+    await expect(transport.fetchWorkplaces("5563115707")).rejects.toThrow("deadline reached");
+    expect(httpsMock.request).not.toHaveBeenCalled();
+  });
+
   it("retries one transient ECONNRESET with backoff and shared request-slot spacing", async () => {
     const callTimes: number[] = [];
     const reset = Object.assign(new Error("socket reset"), { code: "ECONNRESET" });

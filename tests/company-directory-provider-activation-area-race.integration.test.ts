@@ -279,6 +279,32 @@ function postgresSql(client: Client) {
       await expectJuridicalAuthorityWithdrawalFailsClosed("scb");
     }, 30_000);
 
+    it("hands an audited Marketplace radius to a claimed owner on explicit activation", async () => {
+      await client!.query(`
+        with saved as (
+          insert into company_directory_service_areas (
+            profile_id, service_slug, radius_km, source_type, confidence, public_visible, confirmed_at
+          ) values ($1::uuid, $2, 40, 'admin', 100, true, now())
+          returning id, profile_id, service_slug, radius_km
+        )
+        insert into admin_audit_logs (admin_user_id, action, reason, new_value)
+        select 'operator', 'marketplace.confirm_service_area', 'Verification', to_jsonb(saved) from saved
+      `, [PROFILE_ID, TARGET_SLUG]);
+
+      await activateProviderMarketplaceService({
+        serviceId: SERVICE_ID, directoryServiceSlug: TARGET_SLUG, conversionMode: "quote", radiusKm: 20,
+      });
+      const result = await client!.query(`
+        select source_type, radius_km::float8 as radius_km from company_directory_service_areas
+        where profile_id = $1::uuid and service_slug = $2
+      `, [PROFILE_ID, TARGET_SLUG]);
+      expect(result.rows).toEqual([{ source_type: "owner", radius_km: 20 }]);
+      const service = await client!.query(`
+        select public_status, public_slug from workspace_services where id = $1::uuid
+      `, [SERVICE_ID]);
+      expect(service.rows).toEqual([{ public_status: "published", public_slug: "fonsterputs-33333333" }]);
+    });
+
     it("does not publish or create an owner relation when a concurrent admin area wins the unique key", async () => {
       const blocker = new Client({ connectionString, application_name: "proffera-provider-area-race-blocker" });
       await blocker.connect();

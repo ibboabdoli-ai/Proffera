@@ -16,6 +16,7 @@ vi.mock("@/lib/db/server", () => ({
 import {
   buildDirectoryGeocodingNoMatchSource,
   geocodeDirectoryPilotFromAdmin,
+  geocodeDirectoryProviderPointsFromScheduler,
   selectDirectoryGeocodingAddress,
   shouldRetryDirectoryNoMatchAfterRegisterUnitFix,
 } from "@/lib/company-directory-geocoding";
@@ -26,7 +27,8 @@ const VERIFIED_SOURCE = "lantmateriet_belagenhetsadress_v4_2";
 const LEGACY_NO_MATCH = "lantmateriet_no_match_v4_2:no_reference";
 const OLD_SCB_NO_MATCH = "lantmateriet_no_match_v4_2:scb_workplace:no_reference";
 const REGISTER_UNIT_V1_NO_MATCH = "lantmateriet_no_match_v4_2:registerenhet_v1:scb_workplace:no_reference";
-const CORRECTED_NO_MATCH = "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:no_reference";
+const REGISTER_UNIT_V2_NO_MATCH = "lantmateriet_no_match_v4_2:registerenhet_v2:scb_workplace:no_reference";
+const CORRECTED_NO_MATCH = "lantmateriet_no_match_v4_2:registerenhet_v3:scb_workplace:no_reference";
 const REGISTER_UNIT_ID = "22222222-2222-4222-8222-222222222222";
 const SECOND_REGISTER_UNIT_ID = "22222222-2222-4222-8222-222222222223";
 const ADDRESS_ID = "33333333-3333-4333-8333-333333333333";
@@ -169,8 +171,55 @@ describe("canonical SCB workplace selection for Directory geocoding", () => {
 });
 
 describe("Directory geocoding pilot canonical-address behavior", () => {
-  it("resolves a register unit to the exact address and preserves the verified success contract", async () => {
-    let storedSource = OLD_SCB_NO_MATCH;
+  it("saves at most 20 exact addresses in one scheduled run when 21 are eligible", async () => {
+    vi.stubEnv("COMPANY_DIRECTORY_AUTOMATIC_GEOCODING_ENABLED", "true");
+    const candidates = Array.from({ length: 21 }, (_, i) => ({
+      ...pilotRow(OLD_SCB_NO_MATCH),
+      id: `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`,
+    }));
+    const savedIds: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = normalizeQuery(strings);
+      if (query.includes("from company_directory_geocoding_settings")) return [];
+      if (query.includes("insert into company_directory_sync_runs")) return [{ id: PROFILE_ID }];
+      if (query.startsWith("update company_directory_sync_runs")) return [];
+      if (query.includes("pg_extension")) return [{ ready: true }];
+      if (query.includes("from runnable_provider")) return candidates;
+      if (query.startsWith("with transformed as")) {
+        const id = String(values[2]);
+        savedIds.push(id);
+        return [{ profile_id: id }];
+      }
+      if (query.includes("with provider_state as")) {
+        return [{ total: 21, geocoded: savedIds.length, remaining: 21 - savedIds.length, needs_review: 0, unavailable: 0 }];
+      }
+      throw new Error(`Unexpected SQL: ${query}`);
+    });
+    mocks.getSql.mockReturnValue(sql);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).includes("/registerenhet/")
+        ? jsonResponse({ type: "FeatureCollection", features: [exactDirectoryAddressFeature()] })
+        : jsonResponse([{
+          objektidentitet: REGISTER_UNIT_ID,
+          adressComponents: { postnummer: 15100, postort: "Södertälje" },
+        }]),
+    );
+
+    try {
+      await expect(geocodeDirectoryProviderPointsFromScheduler(Date.now() + 40_000))
+        .resolves.toEqual({ skipped: false, attempted: 20, geocoded: 20, noMatch: 0, errors: 0, remaining: 1, needsReview: 0 });
+      expect(savedIds).toEqual(candidates.slice(0, 20).map(({ id }) => id));
+      expect(fetchMock).toHaveBeenCalledTimes(40);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    { lookup: "reduces broad results before requesting address details", city: "SÖDERTÄLJE", useExact: false },
+    { lookup: "tries the municipality when the postal town lookup has no references", city: "JÄRNA", useExact: true },
+  ])("$lookup", async ({ city, useExact }) => {
+    let storedSource = REGISTER_UNIT_V2_NO_MATCH;
     let storedLatitude: number | null = null;
     let storedLongitude: number | null = null;
     const sqlCalls: Array<{ query: string; values: unknown[] }> = [];
@@ -180,7 +229,13 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
       sqlCalls.push({ query, values });
       if (query.includes("select exists(") && query.includes("pg_extension")) return [{ ready: true }];
       if (query.includes("profile.id::text") && query.includes("scb.workplaces as scb_workplaces")) {
-        return [pilotRow(storedSource, storedLatitude, storedLongitude)];
+        return [{
+          ...pilotRow(storedSource, storedLatitude, storedLongitude),
+          scb_workplaces: [{
+            ...singleScbWorkplace[0],
+            visitingAddress: { ...singleScbWorkplace[0].visitingAddress, city },
+          }],
+        }];
       }
       if (query.startsWith("with transformed as")) {
         storedSource = VERIFIED_SOURCE;
@@ -195,12 +250,33 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
     });
     mocks.getSql.mockReturnValue(sql);
 
-    const fetchMock = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse([{
-        objektidentitet: REGISTER_UNIT_ID,
-        adress: "NYA VÄGEN 2, 151 00 Södertälje",
-        adressComponents: { postnummer: 15100, postort: "Södertälje" },
-      }]))
+    const address = {
+      kommun: "Södertälje",
+      kommundel: "Södertälje",
+      adressomrade: "Nya vägen",
+      adressplatsnummer: "2",
+      postnummer: "15100",
+      postort: city,
+    };
+    const exactReference = { objektidentitet: REGISTER_UNIT_ID, adress: address };
+    const nearbyReferences = Array.from({ length: 6 }, (_, index) => ({
+      objektidentitet: `44444444-4444-4444-8444-44444444444${index}`,
+      adress: { ...address, adressplatsnummer: String(index + 3) },
+    }));
+    const references = useExact ? [exactReference] : [...nearbyReferences, exactReference];
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    if (useExact) fetchMock.mockResolvedValueOnce(jsonResponse([]));
+    fetchMock
+      .mockImplementationOnce(async (input) => {
+        const url = new URL(String(input));
+        const response = url.searchParams.get("splitAdress") === "true" ? references : references.map(
+          ({ objektidentitet, adress }) => ({
+            objektidentitet,
+            adress: `${adress.kommun} ${adress.adressomrade} ${adress.adressplatsnummer}`,
+          }),
+        );
+        return jsonResponse(response);
+      })
       .mockResolvedValueOnce(jsonResponse({
         type: "FeatureCollection",
         features: [{
@@ -212,7 +288,7 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
             registerenhetsreferens: { objektidentitet: REGISTER_UNIT_ID },
             adressplatsattribut: {
               postnummer: 15100,
-              postort: "Södertälje",
+              postort: city,
               adressplatsbeteckning: { adressplatsnummer: "2" },
             },
             adressomrade: { faststalltNamn: "NYA VÄGEN" },
@@ -230,11 +306,19 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
       remaining: 0,
       needsReview: 0,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(useExact ? 3 : 2);
     const referenceUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
     expect(referenceUrl.pathname.endsWith("/uppslag/adress/v3/fritext")).toBe(true);
-    expect(referenceUrl.searchParams.get("adress")).toBe("NYA VÄGEN 2, SÖDERTÄLJE");
-    const detailUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(referenceUrl.searchParams.get("adress")).toBe(`NYA VÄGEN 2, ${city}`);
+    expect(referenceUrl.searchParams.get("splitAdress")).toBe("true");
+    if (useExact) {
+      const exactUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+      expect(exactUrl.pathname.endsWith("/uppslag/adress/v3/autocomplete")).toBe(true);
+      expect(exactUrl.searchParams.get("adress")).toBe("södertälje nya vägen 2");
+      expect(exactUrl.searchParams.get("match")).toBe("equals");
+      expect(exactUrl.searchParams.get("splitAdress")).toBe("true");
+    }
+    const detailUrl = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
     expect(detailUrl.pathname).toBe(
       `/distribution/produkter/belagenhetsadress/v4.2/registerenhet/${REGISTER_UNIT_ID}`,
     );
@@ -245,7 +329,10 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
     expect(save?.values).toContain("2026-09-28T03:00:00.000Z");
   });
 
-  it("deduplicates the same exact address returned through multiple register units", async () => {
+  it.each([
+    { lookup: "deduplicates the same exact address across register units", ambiguous: false },
+    { lookup: "rejects an ambiguous register unit even after another unit matched", ambiguous: true },
+  ])("$lookup", async ({ ambiguous }) => {
     let storedSource = OLD_SCB_NO_MATCH;
     let storedLatitude: number | null = null;
     let storedLongitude: number | null = null;
@@ -262,6 +349,7 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
         storedLongitude = 17.6253;
         return [{ profile_id: PROFILE_ID }];
       }
+      if (query.startsWith("insert into company_directory_business_locations")) return [];
       if (query.includes("profile.organization_number") && query.includes("location.latitude::float8")) {
         return [pilotRow(storedSource, storedLatitude, storedLongitude)];
       }
@@ -270,6 +358,12 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
     mocks.getSql.mockReturnValue(sql);
 
     const sharedFeature = exactDirectoryAddressFeature();
+    const distinctAddressId = "33333333-3333-4333-8333-333333333334";
+    const distinctFeature = {
+      ...sharedFeature,
+      id: distinctAddressId,
+      properties: { ...sharedFeature.properties, objektidentitet: distinctAddressId },
+    };
     const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse([
         {
@@ -282,16 +376,30 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
         },
       ]))
       .mockResolvedValueOnce(jsonResponse({ type: "FeatureCollection", features: [sharedFeature] }))
-      .mockResolvedValueOnce(jsonResponse({ type: "FeatureCollection", features: [sharedFeature] }));
+      .mockResolvedValueOnce(jsonResponse({
+        type: "FeatureCollection",
+        features: ambiguous ? [sharedFeature, distinctFeature] : [sharedFeature],
+      }));
 
     const result = await geocodeDirectoryPilotFromAdmin(5);
 
-    expect(result).toMatchObject({ attempted: 1, geocoded: 1, noMatch: 0, errors: 0 });
+    expect(result).toMatchObject({
+      attempted: 1,
+      geocoded: ambiguous ? 0 : 1,
+      noMatch: ambiguous ? 1 : 0,
+      errors: 0,
+    });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("uses one street-only fallback, then writes a terminal corrected no-match", async () => {
-    let storedSource = OLD_SCB_NO_MATCH;
+  it.each([
+    { lookup: "retries a v2 lookup failure once", source: REGISTER_UNIT_V2_NO_MATCH, geocodedAt: null },
+    { lookup: "retries a terminal failure after the SCB workplace record changes", source: CORRECTED_NO_MATCH,
+      geocodedAt: "2026-09-28T02:00:00.000Z" },
+  ])("$lookup", async ({ source, geocodedAt }) => {
+    let storedSource = source;
+    let storedGeocodedAt = geocodedAt;
+    const failedRow = () => ({ ...pilotRow(storedSource), geocoded_at: storedGeocodedAt });
     const sqlCalls: Array<{ query: string; values: unknown[] }> = [];
 
     const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -299,16 +407,17 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
       sqlCalls.push({ query, values });
       if (query.includes("select exists(") && query.includes("pg_extension")) return [{ ready: true }];
       if (query.includes("profile.id::text") && query.includes("scb.workplaces as scb_workplaces")) {
-        return [pilotRow(storedSource)];
+        return [failedRow()];
       }
       if (query.startsWith("insert into company_directory_business_locations")) {
         const correctedSource = values.find((value) =>
-          String(value).startsWith("lantmateriet_no_match_v4_2:registerenhet_v2:"));
+          String(value).startsWith("lantmateriet_no_match_v4_2:registerenhet_v3:"));
         storedSource = String(correctedSource);
+        storedGeocodedAt = "2026-09-28T04:00:00.000Z";
         return [];
       }
       if (query.includes("profile.organization_number") && query.includes("location.latitude::float8")) {
-        return [pilotRow(storedSource)];
+        return [failedRow()];
       }
       throw new Error(`Unexpected SQL: ${query}`);
     });
@@ -320,10 +429,12 @@ describe("Directory geocoding pilot canonical-address behavior", () => {
     const first = await geocodeDirectoryPilotFromAdmin(5);
     expect(first).toMatchObject({ attempted: 1, geocoded: 0, noMatch: 1, errors: 0, remaining: 0, needsReview: 1 });
     expect(storedSource).toBe(CORRECTED_NO_MATCH);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams.get("adress"))
       .toBe("NYA VÄGEN 2, SÖDERTÄLJE");
     expect(new URL(String(fetchMock.mock.calls[1]?.[0])).searchParams.get("adress"))
+      .toBe("södertälje nya vägen 2");
+    expect(new URL(String(fetchMock.mock.calls[2]?.[0])).searchParams.get("adress"))
       .toBe("NYA VÄGEN 2");
 
     fetchMock.mockClear();

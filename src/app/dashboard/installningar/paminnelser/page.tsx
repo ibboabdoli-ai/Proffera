@@ -3,6 +3,7 @@ import { BellRing, ChevronLeft } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { DashboardPageHeader } from "@/components/dashboard/dashboard-page-ui";
+import { isPlayReviewWorkspace } from "@/lib/play-review-fixture";
 import { getBookingReminderSettings, getRecentReminderDeliveries, updateBookingReminderSettings } from "@/lib/booking-reminder-settings";
 import { canManageWorkspaceSettings, getUserWorkspaceAccess } from "@/lib/workspace-access";
 import { getDashboardWorkspaceSettings } from "@/lib/workspace-settings-db";
@@ -43,6 +44,7 @@ export default async function Page({ searchParams }: { searchParams?: Promise<Pa
   return <div className="grid gap-6">
     <DashboardPageHeader eyebrow={en ? "Booking policy" : "Bokningsregler"} title={en ? "Reminders and customer actions" : "Påminnelser och kundåtgärder"} description={en ? "Configure reminders, rescheduling, cancellation and status handling for this workspace." : "Styr påminnelser, ombokning, avbokning och statushantering för den aktiva arbetsytan."} icon={BellRing} actions={<Link href={href("/dashboard/installningar", en)} className="inline-flex min-h-11 items-center gap-2 rounded-control border border-line bg-surface px-4 py-2.5 text-sm font-bold text-brand-deep"><ChevronLeft className="h-4 w-4" />{en ? "Settings" : "Inställningar"}</Link>} />
     {first(params.updated) === "1" ? <p className="rounded-card border border-[#cfe8d6] bg-[#eaf8f2] p-5 text-sm font-semibold text-brand">{en ? "Settings saved." : "Inställningarna sparades."}</p> : null}
+    {isPlayReviewWorkspace(access.workspaceId) ? <p className="rounded-card border border-line bg-surface p-4 text-sm">{en ? "You can save booking rules in this test workspace. Scheduled reminders and automatic completion are paused here." : "Du kan spara bokningsregler i testarbetsytan. Schemalagda påminnelser och automatiska avslut är pausade här."}</p> : null}
     {first(params.error) === "1" ? <p className="rounded-card border border-[#f4c7ba] bg-[#fff5f2] p-5 text-sm font-semibold text-danger">{en ? "Settings could not be saved." : "Inställningarna kunde inte sparas."}</p> : null}
     <section className="grid gap-6 xl:grid-cols-[480px_1fr]">
       <form action={updateAction} className="h-fit rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">

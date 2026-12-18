@@ -83,22 +83,23 @@ export async function hasRestaurantSite(workspaceId: string) {
   }
 }
 
+function restaurantMediaIds(site: RestaurantSite) {
+  const media = [
+    site.media.hero,
+    site.media.owner,
+    site.media.family,
+    ...site.media.gallery,
+    ...site.dishes.flatMap((dish) => [dish.image, dish.carouselImage]),
+  ];
+  return [...new Set(media.flatMap((item) => item ? [item.id] : []))];
+}
+
 export async function getRestaurantImageUrls(
   site: RestaurantSite,
 ): Promise<Record<string, string>> {
   const sql = getSql();
   if (!sql) return {};
-  const ids = [
-    ...new Set(
-      [
-        site.media.hero?.id,
-        site.media.owner?.id,
-        site.media.family?.id,
-        ...site.media.gallery.map((item) => item.id),
-        ...site.dishes.map((dish) => dish.image?.id),
-      ].filter((id): id is string => Boolean(id)),
-    ),
-  ];
+  const ids = restaurantMediaIds(site);
   if (!ids.length) return {};
   const builtin = Object.fromEntries(
     ids
@@ -132,14 +133,7 @@ async function mediaBelongsToWorkspace(
 ) {
   const sql = getSql();
   if (!sql) return false;
-  const media = [
-    site.media.hero,
-    site.media.owner,
-    site.media.family,
-    ...site.media.gallery,
-    ...site.dishes.map((dish) => dish.image),
-  ].filter((item): item is NonNullable<typeof item> => item !== null);
-  const ids = [...new Set(media.map((item) => item.id))];
+  const ids = restaurantMediaIds(site);
   const workspaceIds = ids.filter((id) => !DONIS_LUXURY_BUILTIN_IMAGES[id]);
   if (!workspaceIds.length) return true;
   const rows = await sql`
@@ -160,14 +154,7 @@ export async function saveRestaurantDraft(value: unknown, revision: number) {
     return { ok: false as const, error: "En bild eller version är ogiltig." };
   }
 
-  const media = [
-    parsed.site.media.hero,
-    parsed.site.media.owner,
-    parsed.site.media.family,
-    ...parsed.site.media.gallery,
-    ...parsed.site.dishes.map((dish) => dish.image),
-  ].filter((item): item is NonNullable<typeof item> => item !== null);
-  const mediaIds = [...new Set(media.map((item) => item.id))];
+  const mediaIds = restaurantMediaIds(parsed.site);
   const workspaceMediaIds = mediaIds.filter(
     (id) => !DONIS_LUXURY_BUILTIN_IMAGES[id],
   );

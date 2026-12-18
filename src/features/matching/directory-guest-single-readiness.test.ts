@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/server", () => ({ getSql: mocks.getSql }));
 
+import { processQuoteNotifications } from "@/lib/quote-request-notifications";
 import { getDirectoryGuestLeadMatches } from "./directory-guest";
 import { getDirectoryGuestLeadMatch } from "./directory-guest-single";
 
@@ -132,6 +133,19 @@ describe("single-request Marketplace readiness gate", () => {
     expect(result.ok).toBe(true);
     expect(result.match?.candidates[0]?.coverageState).toBe("confirmed_inside");
     expect(result.match?.candidates[0]?.serviceAreaConfirmed).toBe(true);
+  });
+
+  it("keeps a confirmed company ahead of five nearby unconfirmed candidates", async () => {
+    const nearby = Array.from({ length: 5 }, (_, i) => ({
+      ...candidateRow, profile_id: "33333333-3333-4333-8333-33333333333" + i,
+      service_area_radius_km: null, display_name: "AAA " + i, quality_score: 100,
+    }));
+    mocks.getSql.mockReturnValue(sqlResponses([{
+      ...leadRow, customer_latitude: 59.1955, customer_longitude: 17.6253,
+    }], [], [...nearby, { ...candidateRow, latitude: 59.48, service_area_radius_km: 50 }]));
+    const result = await getDirectoryGuestLeadMatch(leadRow.id);
+    expect(result.match?.candidates[0]?.profileId).toBe(candidateRow.profile_id);
+    expect(result.match?.candidates[0]?.coverageState).toBe("confirmed_inside");
   });
 
   it("blocks a candidate with SCB reklamspärr from automatic outreach readiness", async () => {
@@ -417,6 +431,51 @@ describe("single-request Marketplace readiness gate", () => {
         }
       }
     }, 30_000);
+
+    it("claims each receipt once, skips old quotes and cancels obsolete alerts", async () => {
+      if (!client) throw new Error("Missing PostgreSQL client");
+      const mail = vi.fn(async () => Response.json({ messageId: "mock-id" }, { status: 201 }));
+      vi.stubGlobal("fetch", mail);
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("BREVO_API_KEY", "mock");
+      vi.stubEnv("LEAD_FROM_EMAIL", "sender@example.test");
+      try {
+        // This legacy role table is external to the canonical migration chain.
+        await client.query(`
+          create temp table platform_admins(user_id text, role text, is_active boolean);
+          insert into "user" (id, name, email) values ('operator', 'Test', 'operator@example.test');
+          insert into platform_admins values ('operator', 'super_admin', true);
+          update quote_requests set reference_id='PRO-TEST2026-QA001', created_at='2001-01-01';
+        `);
+        expect(await processQuoteNotifications()).toEqual({ ok: true, processed: 0 });
+        await client.query("update quote_requests set created_at=now()");
+        const attempts = await Promise.all([
+          processQuoteNotifications("PRO-TEST2026-QA001"), processQuoteNotifications(),
+        ]);
+        expect(attempts.every(result => result.ok)).toBe(true);
+        expect(mail).toHaveBeenCalledTimes(2);
+        const ledger = await client.query(`
+          select kind, state, attempts, length(tracking_hash) as hash_length
+          from quote_request_notifications order by kind
+        `);
+        expect(ledger.rows).toEqual([
+          { kind: "admin", state: "accepted", attempts: 1, hash_length: null },
+          { kind: "customer", state: "accepted", attempts: 1, hash_length: 64 },
+          { kind: "no_offer", state: "pending", attempts: 0, hash_length: null },
+          { kind: "unmatched", state: "pending", attempts: 0, hash_length: null },
+        ]);
+        await client.query(`
+          update quote_requests set status='cancelled';
+          update quote_request_notifications set due_at=now() where state='pending';
+        `);
+        expect(await processQuoteNotifications()).toEqual({ ok: true, processed: 2 });
+        expect(mail).toHaveBeenCalledTimes(2);
+        expect((await client.query("select id from quote_request_notifications where state='skipped'")).rowCount).toBe(2);
+      } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+      }
+    });
 
     it("returns the candidate when SCB authority is fresh and snapshot-bound", async () => {
       const result = await getDirectoryGuestLeadMatch(leadRow.id);

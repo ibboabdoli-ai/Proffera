@@ -56,6 +56,7 @@ vi.mock("react", async (importOriginal) => {
 
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/test",
   useSearchParams: () => new URLSearchParams(runtime.routeSearch),
   redirect: (url: string) => {
@@ -133,7 +134,8 @@ vi.mock("@/lib/public-read-cache", () => ({ getCachedPublishedDirectoryLocationS
 vi.mock("@/components/company-directory/public-directory-copy", () => {
   const copy = {
     eyebrow: "Directory",
-    title: "Directory",
+    title: ["Find", "a", "company"],
+    nearbyIntro: (km: string) => `Nearby within ${km} km`,
     intro: "Directory intro",
     nearbyNotice: () => "Nearby",
     addressNotice: "Address",

@@ -173,7 +173,12 @@ async function createExternalBootstrapPrerequisites(client: Client) {
     create table if not exists workspace_experience_settings (
       workspace_id uuid primary key references workspaces(id) on delete cascade
     );
+  `);
+  await createAdminAuditPrerequisite(client);
+}
 
+export async function createAdminAuditPrerequisite(client: Client) {
+  await client.query(`
     create table if not exists admin_audit_logs (
       id uuid primary key default gen_random_uuid(),
       admin_user_id text not null,

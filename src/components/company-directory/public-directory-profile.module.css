@@ -1,13 +1,13 @@
 .page {
-  --marketplace-navy: #0a2e63;
-  --marketplace-blue: #1469d8;
-  --marketplace-ink: #11213b;
-  --marketplace-muted: #617085;
-  --marketplace-line: #dce4ee;
-  --marketplace-soft: #f6f9fd;
+  --marketplace-navy: #071e2e;
+  --marketplace-blue: #795018;
+  --marketplace-ink: #071e2e;
+  --marketplace-muted: #536069;
+  --marketplace-line: #ded8d0;
+  --marketplace-soft: #fcf8f2;
   --marketplace-green: #17a672;
   min-height: 100vh;
-  background: #f8fafc;
+  background: #fcf8f2;
   color: var(--marketplace-ink);
 }
 
@@ -47,7 +47,7 @@
 
 .languageLink:hover {
   border-color: #bfd2ec;
-  background: #f6f9fd;
+  background: #fcf8f2;
 }
 
 .backLink {
@@ -132,13 +132,13 @@
 }
 
 .categoryBadge {
-  background: #eef5ff;
+  background: #f4ece0;
   color: var(--marketplace-blue);
 }
 
 .officialBadge {
-  border: 1px solid #dce4ee;
-  background: #f8fafc;
+  border: 1px solid #ded8d0;
+  background: #fcf8f2;
   color: #536277;
 }
 
@@ -151,7 +151,8 @@
   margin: 12px 0 0;
   color: var(--marketplace-navy);
   font-size: clamp(2rem, 4vw, 3.7rem);
-  font-weight: 950;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   line-height: 1.02;
   letter-spacing: -0.05em;
   overflow-wrap: anywhere;
@@ -189,7 +190,7 @@
 }
 
 .claimLink:hover {
-  background: #082654;
+  background: #18415a;
 }
 
 .factGrid {
@@ -317,7 +318,8 @@
   margin: 0;
   color: var(--marketplace-navy);
   font-size: 1.15rem;
-  font-weight: 900;
+  font-family: var(--font-marketplace-display), Georgia, serif;
+  font-weight: 400;
   letter-spacing: -.02em;
 }
 

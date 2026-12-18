@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { useMemo, useState } from "react";
+import { normalizeCustomDomainInput } from "@/lib/public-site-domains";
 
 import {
   BOOKING_THEME_KEYS,
@@ -55,6 +56,7 @@ type Props = {
   settings: BuilderSettings;
   builderEnabled: boolean;
   customDomainEnabled: boolean;
+  previewDomain?: boolean;
   domainConnected: boolean;
   publicBookingUrl: string;
   workspaceName: string;
@@ -89,6 +91,7 @@ export function BookingPageBuilder({
   settings,
   builderEnabled,
   customDomainEnabled,
+  previewDomain = false,
   domainConnected,
   publicBookingUrl,
   workspaceName,
@@ -96,6 +99,8 @@ export function BookingPageBuilder({
 }: Props) {
   const initialTheme: BookingThemeKey = isBookingThemeKey(settings.themeKey) ? settings.themeKey : "clean";
   const [tab, setTab] = useState<Tab>("design");
+  const [exampleDomain, setExampleDomain] = useState("booking.example.test");
+  const [checkedDomain, setCheckedDomain] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
   const [themeKey, setThemeKey] = useState<BookingThemeKey>(initialTheme);
   const [appearance, setAppearance] = useState(() => normalizeBookingThemeAppearance(initialTheme, settings.appearance));
@@ -242,10 +247,19 @@ export function BookingPageBuilder({
             <section className="rounded-card border border-line bg-surface p-5 shadow-card">
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-muted">Publicering</p><h2 className="mt-2 text-lg font-black text-[#11213b]">Domän & adress</h2>
               <div className="mt-4 rounded-2xl bg-[#f6f9fd] p-4"><p className="text-xs font-bold text-[#617085]">Din Proffera-adress</p><p className="mt-1 break-all text-sm font-black text-[#1469d8]">{publicLabel}</p>{publicBookingUrl ? <a href={publicBookingUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex text-xs font-black text-[#1469d8] underline underline-offset-4">Öppna adressen</a> : null}</div>
+              {previewDomain ? <div className="mt-4 grid gap-3">
+                <label className="grid gap-2 text-sm font-bold">Egen domän · Domain preview
+                  <input value={exampleDomain} onChange={(event) => { setExampleDomain(event.target.value); setCheckedDomain(null); }} className="rounded-control border border-line px-4 py-3 font-normal" />
+                </label>
+                <p className="text-sm text-ink-muted">Kontrollera formatet lokalt. Testarbetsytan sparar eller ansluter inga domäner. / Check the format locally. This test workspace does not save or connect domains.</p>
+                <button type="button" onClick={() => setCheckedDomain(normalizeCustomDomainInput(exampleDomain))} className="w-fit rounded-control border border-line px-4 py-2 text-sm font-bold">Kontrollera format / Check format</button>
+                {checkedDomain !== null ? <p role="status">{checkedDomain ? `Giltigt format / Valid format · ${checkedDomain}` : "Ogiltigt domännamn / Invalid domain name"}</p> : null}
+              </div> : <>
               <label className="mt-4 grid gap-2 text-sm font-bold">Egen domän<input name="customDomain" defaultValue={settings.customDomain} placeholder="booking.foretagen.se" disabled={!customDomainEnabled} className="rounded-xl border border-[#dce4ee] px-4 py-3 font-normal disabled:cursor-not-allowed disabled:bg-[#f2f4f1] disabled:text-[#7c8ca1]" /></label>
               <div className="mt-3 flex items-center gap-2 text-xs font-bold"><span className={`h-2.5 w-2.5 rounded-full ${settings.customDomain && domainConnected ? "bg-[#2f8b57]" : "bg-[#d29b32]"}`} />{settings.customDomain ? (domainConnected ? "Egen domän ansluten" : "Egen domän väntar på anslutning") : "Ingen egen domän ansluten"}</div>
               <p className="mt-3 text-xs leading-5 text-[#617085]">{customDomainEnabled ? "Spara en domän du redan äger. Proffera ansluter den via Vercel och visar DNS-stegen om något saknas." : "Egen domän är inte tillgänglig i nuvarande plan. Din Proffera-adress fortsätter fungera."}</p>
               {!customDomainEnabled ? <a href="/dashboard/installningar/funktioner" className="mt-3 inline-flex text-sm font-black text-[#1469d8] underline underline-offset-4">Visa domänåtkomst</a> : null}
+              </>}
               <div className="mt-5 rounded-2xl border border-dashed border-[#dce4ee] p-4"><p className="text-sm font-black text-[#11213b]">Köp domän via Proffera</p><p className="mt-1 text-xs leading-5 text-[#617085]">Planerad nästa fas: sök, köp och automatisk DNS/SSL direkt i Proffera. Ingen köpknapp visas innan registrar-integrationen är klar.</p></div>
             </section>
           ) : null}

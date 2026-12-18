@@ -49,6 +49,8 @@ const directoryServiceQueriesEn: Record<string, string> = {
   carpentry: "snickeri",
   carpenter: "snickeri",
   "moving help": "flytthjalp",
+  "moving & transport": "flytthjalp",
+  "cooling & heat pumps": "varmepump",
   gardening: "tradgardshjalp",
   "home services": "hemservice",
   hairdresser: "frisor",
@@ -80,8 +82,9 @@ export const popularDirectoryServices = [
 
 export const directoryCopy = {
   sv: {
-    language: "EN English", eyebrow: "Hitta företag", title: "Hitta rätt företag för jobbet",
-    intro: "Välj tjänst, ange din adress eller använd din position. Sök inom 1–50 km.",
+    language: "EN English", eyebrow: "Hitta företag", title: ["Hitta rätt", "företag", "för jobbet"], currentPosition: "Vald plats · ändra adress",
+    intro: "Ange en adress eller använd din position.",
+    nearbyIntro: (km: string) => `Sökning inom ${km} km från vald plats.`,
     service: "Tjänst", servicePlaceholder: "t.ex. Frisör, elektriker eller städning", location: "Din adress",
     locationPlaceholder: "Storgatan 5, 151 72 Södertälje",
     searchRadius: "Sökradie",
@@ -115,8 +118,9 @@ export const directoryCopy = {
     sourceDescription: "Officiell verksamhetsbeskrivning", country: "Sverige",
   },
   en: {
-    language: "SV Svenska", eyebrow: "Find businesses", title: "Find the right company for the job",
-    intro: "Choose a service, enter your address or use your location. Search within 1–50 km.",
+    language: "SV Svenska", eyebrow: "Find businesses", title: ["Find the right", "company", "for the job"], currentPosition: "Selected location · change address",
+    intro: "Enter an address or use your location.",
+    nearbyIntro: (km: string) => `Searching within ${km} km of your selected location.`,
     service: "Service", servicePlaceholder: "e.g. Hairdresser, electrician or cleaning", location: "Your address",
     locationPlaceholder: "Storgatan 5, 151 72 Södertälje",
     searchRadius: "Search radius",

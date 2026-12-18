@@ -4,6 +4,8 @@ import { requireAdminArea } from "@/lib/admin-authorization";
 import { getDirectoryGuestLeadMatches } from "@/features/matching/directory-guest";
 import { getMarketplaceInvitationSummaries } from "@/features/matching/marketplace-invitation-state";
 
+import { AreaForm, NotificationPanel } from "./notification-panel";
+
 export const dynamic = "force-dynamic";
 
 function inviteMessage(value: string | string[] | undefined, sentValue: string | string[] | undefined) {
@@ -22,6 +24,9 @@ function inviteMessage(value: string | string[] | undefined, sentValue: string |
   if (code === "business_email_required") return "Använd en företagsdomän, inte en privat/gratis e-postadress.";
   if (code === "profile_ineligible") return "Företagsprofilen är inte längre tillgänglig för gästmatchning.";
   if (code === "quote_closed") return "Förfrågan är inte längre öppen för nya företagsinbjudningar.";
+  if (code === "outreach_paused") return "Marketplace-utskick är pausade i pilotkontrollen.";
+  if (code === "quote_held") return "Förfrågan hålls kvar i pilotkontrollen och kan ännu inte bjuda in företag.";
+  if (code === "recipient_not_allowlisted") return "Företaget och adressen är inte godkända för denna pilotförfrågan.";
   if (code === "wave_limit") return "Vågen är full. Wave 1 får ha högst tre företag och Wave 2 högst två.";
   if (code === "invalid_wave") return "Ogiltig våg. Endast Wave 1 och Wave 2 är tillåtna.";
   if (code?.startsWith("email_")) return "Mejlet kunde inte skickas. Kontrollera e-postkonfigurationen.";
@@ -51,10 +56,13 @@ function offerPrice(priceKind: string, amountMinor: number, currency: string) {
 export default async function MarketplaceAdminPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ invite?: string | string[]; test?: string | string[]; sent?: string | string[] }>;
+  searchParams?: Promise<{ reference?: string; coverage?: string; invite?: string | string[]; test?: string | string[]; sent?: string | string[] }>;
 }) {
   const admin = await requireAdminArea("quote_admin");
-  const [result, query] = await Promise.all([getDirectoryGuestLeadMatches(), searchParams ?? Promise.resolve(undefined)]);
+  const query = await searchParams;
+  const reference = typeof query?.reference === "string" && /^PRO-[A-Z0-9-]{1,60}$/.test(query.reference)
+    ? query.reference : "";
+  const result = await getDirectoryGuestLeadMatches(reference);
   const message = inviteMessage(query?.invite, query?.sent);
   const testResult = testMessage(query?.test);
   const invitationSummaries = await getMarketplaceInvitationSummaries(result.matches.map((item) => item.lead.id));
@@ -62,6 +70,7 @@ export default async function MarketplaceAdminPage({
   return (
     <main style={{ padding: 24, maxWidth: 1100, margin: "0 auto" }}>
       <h1>Marketplace – gästförfrågningar</h1>
+      {admin.role === "super_admin" ? <p><Link href="/admin/marketplace/pilot">Kontrollerat pilot: pausa, begränsa mottagare och avbryt</Link></p> : null}
       <p><Link href="/admin/matchning">Till verifierade workspace-matchningar</Link></p>
       <p>
         Matchningen prioriterar tjänst, verkligt avstånd när verifierade koordinater finns, bekräftat serviceområde och profilkvalitet.
@@ -94,6 +103,11 @@ export default async function MarketplaceAdminPage({
           </form>
         </section>
       ) : null}
+      {reference && <p><Link href="/admin/marketplace">Visa alla förfrågningar</Link></p>}
+      {query?.coverage && <p role="status">{query.coverage === "saved" ? "Serviceområdet har uppdaterats."
+        : "Ändringen kunde inte sparas. Kontrollera tjänsten, underlaget och ägarens inställningar."}</p>}
+      <NotificationPanel reference={reference} superAdmin={admin.role === "super_admin"} />
+      {reference && result.ok && !result.matches.length && <p>Förfrågan är inte längre öppen för matchning.</p>}
       {!result.ok ? <p>{result.message}</p> : null}
 
       {result.matches.map((item) => {
@@ -102,10 +116,10 @@ export default async function MarketplaceAdminPage({
         const wave2Count = invitationSummary?.wave2Count ?? 0;
         const totalCount = invitationSummary?.totalCount ?? 0;
         const submittedOfferCount = item.offers.filter((offer) => offer.status === "submitted" || offer.status === "selected").length;
-        const safeAutomaticCandidates = item.candidates.filter((candidate) => Boolean(candidate.recipientEmail) && candidate.contactBasis === "official_business_register");
+        const safeAutomaticCandidates = item.candidates.filter((candidate) => candidate.coverageState === "confirmed_inside" && Boolean(candidate.recipientEmail) && candidate.contactBasis === "official_business_register");
 
         return (
-          <section key={item.lead.id} style={{ border: "1px solid #ddd", borderRadius: 12, padding: 16, marginBottom: 18 }}>
+          <section key={item.lead.id} id={item.lead.reference_id} style={{ border: "1px solid #ddd", borderRadius: 12, padding: 16, marginBottom: 18 }}>
             <h2>{item.lead.reference_id}</h2>
             <p>{item.lead.category} / {item.lead.service_type} / {item.lead.city}</p>
             <p>Status: {item.lead.status}</p>
@@ -165,6 +179,10 @@ export default async function MarketplaceAdminPage({
                   </p>
                   <p>Score: {candidate.score} · Kvalitet: {candidate.qualityScore}{wave ? ` · Wave ${wave}` : ""}</p>
                   <p>{candidate.reasons.join(" · ")}</p>
+                  {candidate.coverageState !== "confirmed_inside" && (
+                    <p>Automatisk inbjudan kräver ett bekräftat serviceområde som täcker uppdraget.</p>
+                  )}
+                  {admin.role === "super_admin" && <AreaForm profileId={candidate.profileId} service={candidate.serviceSlug} />}
                   {candidate.recipientEmail ? <p><strong>Automatisk kontakt:</strong> konfliktfri officiell företagsadress tillgänglig.</p> : null}
                   <p><Link href={`/foretag/listad/${candidate.slug}`} target="_blank">Öppna företagsprofil</Link></p>
 

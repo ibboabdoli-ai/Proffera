@@ -145,6 +145,7 @@ export async function requestMarketplaceRematchByCustomerToken(input: {
             consent_accepted,
             locale,
             status,
+            marketplace_outreach_scope,
             reference_id
           )
           select
@@ -169,6 +170,8 @@ export async function requestMarketplaceRematchByCustomerToken(input: {
             target.consent_accepted,
             case when target.locale = 'en' then 'en' else 'sv' end,
             'draft',
+            case when target.marketplace_outreach_scope in ('held', 'allowlist')
+              then 'held' else 'normal' end,
             'PRO-R-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))
           from target
           where target.job_status in ('customer_cancelled', 'provider_cancelled', 'no_show', 'problem')

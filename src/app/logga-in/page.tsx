@@ -1,3 +1,4 @@
+import { isAndroidEmbeddedApp } from "@/lib/android-embedded-request";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -12,6 +13,7 @@ import {
 } from "@/lib/auth-locale";
 import authStyles from "@/components/auth/auth-marketplace.module.css";
 import { LoginForm } from "./LoginForm";
+import { AccountDeletionDisclosure } from "@/components/auth/account-deletion";
 
 export async function generateMetadata({
   searchParams,
@@ -78,7 +80,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   }
   const locale = resolveAuthLocale(params);
   const text = copy[locale];
-  const selectedPlan = isCheckoutPlanKey(planValue) ? planValue : null;
+  const consumptionOnly = await isAndroidEmbeddedApp();
+  const selectedPlan = !consumptionOnly && isCheckoutPlanKey(planValue) ? planValue : null;
   const signupBaseHref = locale === "en" ? "/en/create-account" : "/skapa-konto";
   const signupHref = selectedPlan ? `${signupBaseHref}?plan=${selectedPlan}` : signupBaseHref;
   const demoHref = locale === "en" ? "/en/demo" : "/demo";
@@ -125,8 +128,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </ul>
 
             <div className={authStyles.linkRow}>
-              <Link href={signupHref} className={authStyles.textLink}>{text.signup}</Link>
-              <Link href={demoHref} className={authStyles.textLink}>{text.demo}</Link>
+              <Link href={signupHref} className={authStyles.textLink}>{consumptionOnly ? (locale === "en" ? "Create account" : "Skapa konto") : text.signup}</Link>
+              {!consumptionOnly && <Link href={demoHref} className={authStyles.textLink}>{text.demo}</Link>}
             </div>
           </div>
 
@@ -135,6 +138,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             {resetValue === "1" ? <p className={authStyles.statusSuccess} role="status">{text.reset}</p> : null}
             <div className={createdValue === "1" || resetValue === "1" ? "mt-3" : undefined}>
               <LoginForm afterLoginPath={afterLoginPath} locale={locale} />
+              <AccountDeletionDisclosure locale={locale} />
             </div>
           </div>
         </div>

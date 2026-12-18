@@ -25,7 +25,7 @@ describe("company directory automatic sync history contract", () => {
     expect(route).toContain("readyAutoPublish.published + newCompanies.published + result.published");
     expect(route).toContain("newCompanies.blocked + result.blocked");
     expect(route).toContain("readyAutoPublish.errors + newCompanies.errors + result.errors");
-    expect(route).toContain('status: "completed"');
+    expect(route).toContain('status: history.errors > 0 ? "failed" : "completed"');
     expect(route).toContain("historyRecorded");
   });
 

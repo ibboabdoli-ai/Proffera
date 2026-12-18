@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   emailConfigured: vi.fn(),
   getMatch: vi.fn(),
   getSummaries: vi.fn(),
+  getOutreachCandidates: vi.fn(),
   planWave: vi.fn(),
   expireInvitation: vi.fn(),
   sendInvitation: vi.fn(),
@@ -16,6 +17,9 @@ vi.mock("@/features/matching/directory-guest-single", () => ({ getDirectoryGuest
 vi.mock("@/features/matching/marketplace-invitation-state", () => ({
   getMarketplaceInvitationSummaries: mocks.getSummaries,
   expirePastMarketplaceInvitation: mocks.expireInvitation,
+}));
+vi.mock("@/features/matching/marketplace-outreach-candidates", () => ({
+  getMarketplaceOutreachCandidates: mocks.getOutreachCandidates,
 }));
 vi.mock("@/features/matching/marketplace-wave-plan", () => ({ planMarketplaceGuestWave: mocks.planWave }));
 vi.mock("@/lib/marketplace-guest-quote", () => ({ sendMarketplaceGuestQuoteInvitation: mocks.sendInvitation }));
@@ -60,6 +64,7 @@ describe("automatic Marketplace wave route", () => {
       match: { lead: { id: quoteRequestId }, candidates: [candidate], offers: [], radiusKm: 10 },
     });
     mocks.getSummaries.mockResolvedValue(new Map([[quoteRequestId, { wave1Count: 0, wave2Count: 0, totalCount: 0, byProfile: new Map() }]]));
+    mocks.getOutreachCandidates.mockImplementation(async (_id: string, candidates: unknown[]) => candidates);
     mocks.planWave.mockReturnValue({ wave: 1, candidates: [candidate], reason: "ready" });
     mocks.expireInvitation.mockResolvedValue(undefined);
     mocks.sendInvitation.mockResolvedValue({ ok: true, invitationId: "invite-id" });
@@ -104,6 +109,7 @@ describe("automatic Marketplace wave route", () => {
 
     expect(inviteCode(response)).toBe("auto_wave_sent");
     expect(mocks.getMatch).toHaveBeenCalledWith(quoteRequestId);
+    expect(mocks.getOutreachCandidates).toHaveBeenCalledWith(quoteRequestId, [candidate]);
     expect(mocks.expireInvitation).toHaveBeenCalledWith(quoteRequestId, candidate.profileId);
     expect(mocks.sendInvitation).toHaveBeenCalledWith(expect.objectContaining({
       quoteRequestId,
@@ -114,6 +120,22 @@ describe("automatic Marketplace wave route", () => {
       matchScore: 92,
       matchReasons: candidate.reasons,
     }));
+  });
+
+  it("plans the approved recipient before filling a manual automatic wave", async () => {
+    const approved = { ...candidate, profileId: "33333333-3333-4333-8333-333333333333", recipientEmail: "approved@rorfirma.se" };
+    mocks.getMatch.mockResolvedValue({
+      ok: true,
+      match: { lead: { id: quoteRequestId }, candidates: [candidate, approved], offers: [], radiusKm: 10 },
+    });
+    mocks.getOutreachCandidates.mockResolvedValue([approved]);
+    mocks.planWave.mockImplementation(({ candidates: allowed }: { candidates: typeof candidate[] }) => ({
+      wave: 1, candidates: allowed, reason: "ready",
+    }));
+
+    expect(inviteCode(await POST(request("1")))).toBe("auto_wave_sent");
+    expect(mocks.sendInvitation).toHaveBeenCalledTimes(1);
+    expect(mocks.sendInvitation).toHaveBeenCalledWith(expect.objectContaining({ profileId: approved.profileId }));
   });
 
   it("contains expiration or delivery failures and reports no delivery", async () => {

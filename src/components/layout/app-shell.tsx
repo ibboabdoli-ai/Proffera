@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
+import styles from "./public-site.module.css";
 import { Footer } from "@/components/layout/footer";
 import { isCustomerPortalSelfServicePath, resolvedCustomerPortalShellLanguage } from "@/lib/customer-portal-shell";
 import { Header } from "@/components/layout/header";
@@ -11,7 +12,7 @@ import {
   resolvePublicRequestLocale,
 } from "@/lib/public-locale";
 
-export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AppShell({ children, consumptionOnly = false }: Readonly<{ children: React.ReactNode; consumptionOnly?: boolean }>) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const locale = resolvePublicRequestLocale(pathname, searchParams.get("lang"));
@@ -65,9 +66,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
   return (
     <>
-      <Header locale={locale} />
-      <main>{children}</main>
-      <Footer locale={locale} marketplace={marketplace} />
+      <Header locale={locale} consumptionOnly={consumptionOnly} />
+      <main className={styles.main}>{children}</main>
+      <Footer locale={locale} marketplace={marketplace} consumptionOnly={consumptionOnly} />
     </>
   );
 }

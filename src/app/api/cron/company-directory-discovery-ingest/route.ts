@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { isBolagsverketJuridicalOrganizationNumber } from "@/lib/bolagsverket-api-policy";
+import { mapSniToDirectoryCategory } from "@/lib/company-directory-policy";
 import { enqueueCompanyDirectoryCandidates } from "@/lib/company-directory-discovery-queue";
 import { getSql } from "@/lib/db/server";
 
@@ -31,6 +33,7 @@ function allowedOfficialSourceUrl(value: unknown) {
     const url = new URL(value.trim());
     const host = url.hostname.toLowerCase();
     if (url.protocol !== "https:") return "";
+    if (url.username || url.password || url.port || !url.pathname.toLowerCase().endsWith("/scb/scb_bulkfil.zip")) return "";
     if (host !== "bolagsverket.se" && !host.endsWith(".bolagsverket.se")) return "";
     return url.toString();
   } catch {
@@ -39,13 +42,13 @@ function allowedOfficialSourceUrl(value: unknown) {
 }
 
 function normalizeOrganizationNumber(value: unknown) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  return digits.length === 10 ? digits : "";
+  const raw = String(value ?? "").trim();
+  return /^\d{6}-?\d{4}$/.test(raw) ? raw.replace("-", "") : "";
 }
 
 function normalizePrimarySniCode(value: unknown) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  return /^\d{4,5}$/.test(digits) ? digits : "";
+  const raw = String(value ?? "").trim();
+  return /^\d{2}\.?\d{2,3}$/.test(raw) ? raw.replace(".", "") : "";
 }
 
 function normalizeCandidate(value: unknown): DiscoveryCandidate {
@@ -180,7 +183,17 @@ export async function GET(request: Request) {
   const sourceProbeRequested = new URL(request.url).searchParams.get(SOURCE_PROBE_QUERY) === "1";
 
   if (!sourceProbeRequested) {
+    if (!automaticEnabled) return NextResponse.json({ ok: true, enabled: false, mode });
+    const sql = getSql();
+    if (!sql) return NextResponse.json({ ok: false }, { status: 503 });
+    const [stats] = await sql`
+      select count(distinct (first_seen_at at time zone 'UTC')::date)::int as days
+      from company_directory_source_snapshots
+      where provider = ${DISCOVERY_PROVIDER} and status = 'completed' and accepted_count > 0
+        and first_seen_at < date_trunc('day', now(), 'UTC')
+    `;
     return NextResponse.json({
+      completedDays: Number(stats.days),
       ok: true,
       enabled: automaticEnabled,
       mode,
@@ -252,20 +265,33 @@ export async function POST(request: Request) {
     : Array.isArray(payload.organizationNumbers)
       ? payload.organizationNumbers.map((organizationNumber) => ({ organizationNumber, primarySniCode: "" }))
       : null;
-  if (!rawCandidates || rawCandidates.length > MAX_ORGANIZATION_NUMBERS) {
-    return NextResponse.json({ ok: false, error: `candidates must contain at most ${MAX_ORGANIZATION_NUMBERS} values` }, { status: 400 });
+  if (!rawCandidates?.length || rawCandidates.length > MAX_ORGANIZATION_NUMBERS) {
+    return NextResponse.json({ ok: false, error: `candidates must contain between 1 and ${MAX_ORGANIZATION_NUMBERS} values` }, { status: 400 });
   }
 
   try {
     const candidates = rawCandidates.map(normalizeCandidate);
+    const discoveredCount = Number(payload.discoveredCount);
+    const acceptedCount = Number(payload.acceptedCount);
+    const offset = Number(payload.offset ?? 0);
+    const end = offset + candidates.length;
+    if (!Number.isSafeInteger(discoveredCount) || discoveredCount > 2147483647
+      || !Number.isSafeInteger(acceptedCount) || discoveredCount < acceptedCount
+      || !Number.isSafeInteger(offset) || offset < 0 || end > acceptedCount
+      || payload.final !== (end === acceptedCount)
+      || payload.provider !== DISCOVERY_PROVIDER || !/^[0-9a-f]{64}$/.test(String(payload.fingerprint))
+      || new Set(candidates.map((item) => item.organizationNumber)).size !== candidates.length
+      || candidates.some((item) => !isBolagsverketJuridicalOrganizationNumber(item.organizationNumber)
+        || !mapSniToDirectoryCategory(item.primarySniCode))) {
+      return NextResponse.json({ ok: false, error: "Invalid discovery batch, sequence or company" }, { status: 400 });
+    }
     const candidatesNeedingVerification = await filterCandidatesNeedingVerification(candidates);
     const result = await enqueueCompanyDirectoryCandidates({
       provider: typeof payload.provider === "string" ? payload.provider : undefined,
       sourceUrl,
       fingerprint: typeof payload.fingerprint === "string" ? payload.fingerprint : "",
       candidates: candidatesNeedingVerification,
-      discoveredCount: Number(payload.discoveredCount) || 0,
-      acceptedCount: Number(payload.acceptedCount) || 0,
+      discoveredCount, acceptedCount, offset, received: candidates.length,
       final: payload.final === true,
     });
     return NextResponse.json({

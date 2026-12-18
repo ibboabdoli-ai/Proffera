@@ -46,10 +46,12 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
     };
   }
 
+  const isCanonicalHost = hostnameFromHostHeader(host) === new URL(siteConfig.url).hostname;
+
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
+      allow: isCanonicalHost ? ["/", `${siteConfig.directorySeoPilotPath}$`] : "/",
       disallow: [
         "/admin/",
         "/api/",

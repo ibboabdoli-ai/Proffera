@@ -21,6 +21,7 @@ import {
   publicDirectoryNearbyCookieName,
 } from "@/lib/public-directory-nearby";
 
+import marketplace from "@/components/marketplace/marketplace-home.module.css";
 import styles from "./public-directory-marketplace.module.css";
 
 type SearchParams = {
@@ -103,6 +104,10 @@ export async function PublicDirectorySearchPage({
   const serviceSuggestions = DIRECTORY_SERVICES.map((item) =>
     directoryServiceLabel(item.slug, item.label, locale),
   );
+  const selectedService = DIRECTORY_SERVICES.find((item) => item.slug === service);
+  const serviceLabel = selectedService
+    ? directoryServiceLabel(selectedService.slug, selectedService.label, locale)
+    : service;
   const nearbyActive = Boolean(search?.nearbyEnabled);
   const activeSort = normalizeDirectorySearchSort(requestedSort, nearbyActive);
   const paginationHref = paginationBaseHref(paths.search, params);
@@ -120,26 +125,24 @@ export async function PublicDirectorySearchPage({
 
   return (
     <div lang={locale} className={`${styles.page} bg-canvas bg-surface border-line`}>
-      <section className={styles.searchHero}>
-        <div className={styles.searchHeroInner}>
-          <div className={styles.searchIntro}>
-            <p className={styles.eyebrow}>{t.eyebrow}</p>
-            <h1>{t.title}</h1>
-            <p>{t.intro}</p>
-          </div>
-
-          <div className={styles.searchSurface}>
-            <PublicDirectorySearchForm
-              key={searchFormKey}
-              locale={locale}
-              service={service}
-              radius={radius}
-              serviceSuggestions={serviceSuggestions}
-              nearbyOriginActive={Boolean(nearbyCoordinates)}
-              tone="light"
-              layout="hero"
-            />
-          </div>
+      <section className={`${marketplace.page} ${styles.searchHero}`}>
+        <div className={marketplace.heroCopy}>
+          <h1 className={marketplace.heroTitle}>
+            {t.title[0]}<br />{t.title[1]} <em>{t.title[2]}</em>
+          </h1>
+          <p className={marketplace.heroLead}>{nearbyCoordinates ? t.nearbyIntro(radius) : t.intro}</p>
+        </div>
+        <div className={marketplace.marketplaceSearch}>
+          <PublicDirectorySearchForm
+            key={searchFormKey}
+            locale={locale}
+            service={serviceLabel}
+            radius={radius}
+            serviceSuggestions={serviceSuggestions}
+            nearbyOriginActive={Boolean(nearbyCoordinates)}
+            tone="light"
+            layout="hero"
+          />
         </div>
       </section>
 

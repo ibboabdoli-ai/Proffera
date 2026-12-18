@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { applyCanonicalProfferaMigrations } from "./helpers/postgres-canonical-schema";
+
 const mocks = vi.hoisted(() => ({
   getSql: vi.fn(),
   assessConfidence: vi.fn(),
@@ -87,7 +89,7 @@ function postgresSql(client: Client) {
       id: string;
       organizationNumber: string;
       publicSlug: string;
-      publicationStatus: "inactive" | "published";
+      publicationStatus: "inactive" | "ready";
       isActive: boolean;
       autoPublicEligible: boolean;
     }) {
@@ -96,13 +98,13 @@ function postgresSql(client: Client) {
           id, organization_number, legal_name, display_name, public_slug, publication_status,
           country_code, organization_kind, category_slug, primary_sni_code,
           activity_description, address_line1, postal_code, city, municipality,
-          is_active, privacy_blocked, auto_public_eligible,
+          is_active, privacy_blocked, auto_public_eligible, quality_score,
           claimed_workspace_id, last_synced_at, updated_at
         ) values (
           $1::uuid, $2, $3, $3, $4, $5,
           'SE', 'juridical_person', 'elektriker', '43.210',
           'Elinstallation och service', 'Registrerad gata 1', '11122', 'Stockholm', 'Stockholm',
-          $6, false, $7,
+          $6, false, $7, 95,
           null, now() - interval '1 day', now() - interval '1 day'
         )
       `, [
@@ -127,21 +129,72 @@ function postgresSql(client: Client) {
       });
     }
 
-    async function seedActiveProfile() {
+    async function refreshScbEvidence(profileId: string) {
+      await client!.query(`
+        update company_directory_scb_enrichment scb
+        set source_payload_hash = 'fresh-scb',
+            last_synced_at = now(),
+            workplaces = jsonb_build_array(
+              jsonb_build_object(
+                'cfarNumber', '12345678',
+                'municipality', 'Stockholm',
+                'visitingAddress', jsonb_build_object(
+                  'addressLine', 'Arbetsplatsgatan 2',
+                  'postalCode', '11122',
+                  'city', 'Stockholm'
+                )
+              )
+            ),
+            provenance = jsonb_build_object(
+              'comparisonSnapshot',
+              jsonb_build_object(
+                'profileUpdatedToken', (
+                  select profile.updated_at::text
+                  from company_directory_profiles profile
+                  where profile.id = $1::uuid
+                ),
+                'officialFactsLastSyncedToken', (
+                  select facts.last_synced_at::text
+                  from company_directory_official_facts facts
+                  where facts.profile_id = $1::uuid
+                )
+              )
+            ),
+            updated_at = now()
+        where scb.profile_id = $1::uuid
+      `, [profileId]);
+      return { status: "saved", saved: true, conflicts: [] };
+    }
+
+    async function seedPublishedProfileWithStaleScb() {
       await seedProfile({
         id: ACTIVE_PROFILE_ID,
         organizationNumber: ACTIVE_ORGANIZATION_NUMBER,
         publicSlug: "active-example-ab",
-        publicationStatus: "published",
+        publicationStatus: "ready",
         isActive: true,
         autoPublicEligible: true,
       });
+      // Pass the real publication guard before aging the workplace evidence.
+      await seedFreshFacts(ACTIVE_PROFILE_ID);
+      await seedStaleScb(ACTIVE_PROFILE_ID, ACTIVE_ORGANIZATION_NUMBER);
+      await refreshScbEvidence(ACTIVE_PROFILE_ID);
+      await client!.query(`
+        update company_directory_profiles
+        set publication_status = 'published', published_at = now()
+        where id = $1::uuid
+      `, [ACTIVE_PROFILE_ID]);
+      await client!.query(`
+        update company_directory_scb_enrichment
+        set last_synced_at = now() - interval '8 days'
+        where profile_id = $1::uuid
+      `, [ACTIVE_PROFILE_ID]);
     }
 
     async function seedFreshFacts(profileId: string) {
       await client!.query(`
-        insert into company_directory_official_facts (profile_id, source_payload_hash, last_synced_at)
-        values ($1::uuid, 'fresh-facts', now())
+        insert into company_directory_official_facts (profile_id, source_payload_hash, last_synced_at, advertising_blocked)
+        values ($1::uuid, 'fresh-facts', now(), false)
       `, [profileId]);
     }
 
@@ -163,7 +216,7 @@ function postgresSql(client: Client) {
         "-e", "POSTGRES_USER=postgres",
         "-e", "POSTGRES_DB=proffera_test",
         "-p", "127.0.0.1::5432",
-        "postgres:16-alpine",
+        "postgis/postgis:16-3.5-alpine",
       ]);
 
       const portLine = docker(["port", containerName, "5432/tcp"]).split(/\r?\n/u)[0] ?? "";
@@ -175,75 +228,7 @@ function postgresSql(client: Client) {
       client = new Client({ connectionString });
       await client.connect();
 
-      await client.query(`
-        create table company_directory_sync_runs (
-          id uuid primary key default gen_random_uuid(),
-          provider text not null,
-          status text not null,
-          cursor_value text not null default '',
-          started_at timestamptz not null default now(),
-          completed_at timestamptz,
-          scanned_count integer not null default 0,
-          upserted_count integer not null default 0,
-          published_count integer not null default 0,
-          blocked_count integer not null default 0,
-          error_count integer not null default 0,
-          error_summary text not null default ''
-        );
-        create table company_directory_profiles (
-          id uuid primary key,
-          organization_number text not null,
-          legal_name text not null,
-          display_name text not null,
-          public_slug text not null,
-          publication_status text not null,
-          country_code text not null,
-          organization_kind text not null,
-          category_slug text not null,
-          primary_sni_code text not null,
-          activity_description text not null default '',
-          address_line1 text not null default '',
-          postal_code text not null default '',
-          city text not null default '',
-          municipality text not null default '',
-          is_active boolean not null default true,
-          privacy_blocked boolean not null default false,
-          auto_public_eligible boolean not null default true,
-          claimed_workspace_id uuid,
-          last_synced_at timestamptz not null,
-          updated_at timestamptz not null,
-          published_at timestamptz
-        );
-        create table company_directory_official_facts (
-          profile_id uuid primary key,
-          source_payload_hash text not null default '',
-          last_synced_at timestamptz not null default now(),
-          registered_names jsonb not null default '[]'::jsonb,
-          sni_codes jsonb not null default '[]'::jsonb,
-          deregistration_date timestamptz,
-          advertising_blocked boolean,
-          ongoing_procedures jsonb not null default '[]'::jsonb,
-          updated_at timestamptz not null default now()
-        );
-        create table company_directory_scb_enrichment (
-          profile_id uuid primary key,
-          organization_number text not null,
-          source_payload_hash text not null default '',
-          last_synced_at timestamptz not null default now(),
-          provenance jsonb not null default '{}'::jsonb,
-          workplaces jsonb not null default '[]'::jsonb,
-          conflicts jsonb not null default '[]'::jsonb,
-          updated_at timestamptz not null default now()
-        );
-        create table company_directory_discovery_queue (
-          profile_id uuid,
-          country_code text,
-          organization_number text,
-          state text not null,
-          last_error text not null default '',
-          next_attempt_at timestamptz not null default now()
-        );
-      `);
+      await applyCanonicalProfferaMigrations(client);
     }, 120_000);
 
     afterAll(async () => {
@@ -263,7 +248,7 @@ function postgresSql(client: Client) {
           company_directory_scb_enrichment,
           company_directory_official_facts,
           company_directory_profiles,
-          company_directory_sync_runs
+          company_directory_sync_runs cascade
       `);
 
       for (const mock of Object.values(mocks)) mock.mockReset();
@@ -277,42 +262,7 @@ function postgresSql(client: Client) {
         organizationNumber: profileId === ACTIVE_PROFILE_ID ? ACTIVE_ORGANIZATION_NUMBER : ORGANIZATION_NUMBER,
         reusedVerifiedDetail: false,
       }));
-      mocks.enrichScb.mockImplementation(async (profileId: string) => {
-        await client!.query(`
-          update company_directory_scb_enrichment scb
-          set source_payload_hash = 'fresh-scb',
-              last_synced_at = now(),
-              workplaces = jsonb_build_array(
-                jsonb_build_object(
-                  'cfarNumber', '12345678',
-                  'municipality', 'Stockholm',
-                  'visitingAddress', jsonb_build_object(
-                    'addressLine', 'Arbetsplatsgatan 2',
-                    'postalCode', '11122',
-                    'city', 'Stockholm'
-                  )
-                )
-              ),
-              provenance = jsonb_build_object(
-                'comparisonSnapshot',
-                jsonb_build_object(
-                  'profileUpdatedToken', (
-                    select profile.updated_at::text
-                    from company_directory_profiles profile
-                    where profile.id = $1::uuid
-                  ),
-                  'officialFactsLastSyncedToken', (
-                    select facts.last_synced_at::text
-                    from company_directory_official_facts facts
-                    where facts.profile_id = $1::uuid
-                  )
-                )
-              ),
-              updated_at = now()
-          where scb.profile_id = $1::uuid
-        `, [profileId]);
-        return { status: "saved", saved: true, conflicts: [] };
-      });
+      mocks.enrichScb.mockImplementation(refreshScbEvidence);
       mocks.assessConfidence.mockReturnValue({ score: 95, officialFactsReady: true, reasons: [] });
     });
 
@@ -419,9 +369,7 @@ function postgresSql(client: Client) {
     }, 30_000);
 
     it("fails closed on malformed SCB conflicts without aborting published revalidation", async () => {
-      await seedActiveProfile();
-      await seedFreshFacts(ACTIVE_PROFILE_ID);
-      await seedStaleScb(ACTIVE_PROFILE_ID, ACTIVE_ORGANIZATION_NUMBER);
+      await seedPublishedProfileWithStaleScb();
       await client!.query(
         "update company_directory_scb_enrichment set conflicts = '{}'::jsonb where profile_id = $1::uuid",
         [ACTIVE_PROFILE_ID],
@@ -440,14 +388,29 @@ function postgresSql(client: Client) {
       );
     }, 30_000);
 
+    it("moves a published profile to review when the advertising restriction is unknown", async () => {
+      await seedPublishedProfileWithStaleScb();
+      await client!.query(
+        "update company_directory_official_facts set advertising_blocked = null where profile_id = $1::uuid",
+        [ACTIVE_PROFILE_ID],
+      );
+
+      const result = await revalidateAllCompanyDirectoryBatch(10);
+
+      expect(result).toMatchObject({ selected: 1, kept: 0, movedToReview: 1, errors: 0 });
+      const profile = await client!.query(
+        "select publication_status from company_directory_profiles where id = $1::uuid",
+        [ACTIVE_PROFILE_ID],
+      );
+      expect(profile.rows).toEqual([{ publication_status: "review" }]);
+    }, 30_000);
+
     it("keeps stale-SCB revalidation active for published profiles while excluding inactive profiles", async () => {
       await seedInactiveProfile();
       await seedFreshFacts(PROFILE_ID);
       await seedStaleScb(PROFILE_ID, ORGANIZATION_NUMBER);
 
-      await seedActiveProfile();
-      await seedFreshFacts(ACTIVE_PROFILE_ID);
-      await seedStaleScb(ACTIVE_PROFILE_ID, ACTIVE_ORGANIZATION_NUMBER);
+      await seedPublishedProfileWithStaleScb();
 
       const result = await revalidateAllCompanyDirectoryBatch(10);
 

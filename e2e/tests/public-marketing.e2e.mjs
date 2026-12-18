@@ -1,6 +1,51 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("public marketplace smoke", () => {
+  test("account deletion instructions use one brand suffix in both languages", async ({ page }) => {
+    await page.goto("/radera-konto");
+    await expect(page).toHaveTitle("Radera ditt konto | Proffera");
+
+    await page.getByRole("article").getByRole("link", { name: "English", exact: true }).click();
+    await expect(page).toHaveTitle("Delete your account | Proffera");
+  });
+
+  for (const [route, locale, label] of [
+    ["/", "sv", "Hämta Android-appen på Google Play"],
+    ["/en", "en", "Get the Android app on Google Play"],
+  ]) {
+    test(`offers the Swedish Google Play listing on ${route} outside the Android app`, async ({ page }) => {
+      await page.goto(route);
+      const link = page.getByRole("link", { name: label, exact: true });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", `https://play.google.com/store/apps/details?id=se.proffera.app&hl=${locale}&gl=SE`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeInViewport();
+
+      await page.setExtraHTTPHeaders({ "X-Requested-With": "se.proffera.app" });
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(link).toHaveCount(0);
+    });
+  }
+
+  for (const route of ["/", "/en", "/foretag/listad", "/en/companies"]) {
+    test(`mobile search text remains at least 16px while typing on ${route}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(route);
+
+      for (const [name, value] of [["service", "Elektriker"], ["address", "Testgatan 5"]]) {
+        const input = page.locator(`form input[name="${name}"]`);
+        await input.fill(value);
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue(value);
+        // The rendered size matters even when a larger Tailwind utility is present.
+        expect(await input.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)))
+          .toBeGreaterThanOrEqual(16);
+      }
+    });
+  }
+
   test("homepage service and address labels and inputs align on desktop", async ({ page }) => {
     await page.goto("/");
 
@@ -27,6 +72,30 @@ test.describe("public marketplace smoke", () => {
     const address = await addressInput.boundingBox();
     expect(service && address).toBeTruthy();
     expect(address.y).toBeGreaterThan(service.y);
+  });
+
+  test("the responsive homepage keeps search controls and service destinations usable", async ({ page }) => {
+    await page.goto("/");
+    const form = page.locator("form").first();
+    const radius = form.getByLabel("Sökradie");
+    await expect(radius.locator("option")).toHaveCount(50);
+    await radius.selectOption("37");
+    await expect(radius).toHaveValue("37");
+    const submit = form.getByRole("button", { name: "Sök företag" });
+    for (const width of [1440, 1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(submit).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.locator("header summary").click();
+    await expect(page.locator("header details nav")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("header details nav")).toBeHidden();
+    const services = page.locator("#populara-tjanster a:has(img)");
+    await expect(services).toHaveCount(6);
+    await expect(services.last()).toHaveAttribute("href", "/foretag/listad?service=snickeri");
+    await services.last().click();
+    await expect(page.locator('input[name="service"]')).toHaveValue(/snicker/i);
   });
 
   test("Swedish root offers service plus private-location discovery without a city lookup", async ({ page, context }) => {
@@ -66,7 +135,7 @@ test.describe("public marketplace smoke", () => {
     await expect(page.getByLabel("Tjänst")).toHaveValue("Elektriker");
     await expect(page.getByText("Företag som matchar")).toHaveCount(0);
     await page.getByLabel("Din adress").fill("STOCKHOLM");
-    await page.getByRole("button", { name: "Sök", exact: true }).click();
+    await page.getByRole("button", { name: "Sök företag", exact: true }).click();
     await expect(page.locator('p[role="status"]')).toContainText("Ange en fullständig adress");
     const url = new URL(page.url());
     expect(url.searchParams.has("location")).toBe(false);

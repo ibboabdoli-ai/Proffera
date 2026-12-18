@@ -20,6 +20,7 @@ const statusLabels = {
 type WorkspaceBillingCardProps = {
   billing: WorkspaceBillingSummary;
   canManage: boolean;
+  billingDisabled?: boolean;
   checkoutConfigured: boolean;
   testMode: boolean;
   checkoutPlans: CheckoutPlanOption[];
@@ -30,7 +31,7 @@ type WorkspaceBillingCardProps = {
   adaptivePricingEnabled: boolean;
 };
 
-export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, testMode, checkoutPlans, preferredPlanKey, billingCurrency, timeZone, locale, adaptivePricingEnabled }: WorkspaceBillingCardProps) {
+export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, testMode, checkoutPlans, preferredPlanKey, billingCurrency, timeZone, locale, adaptivePricingEnabled, billingDisabled = false }: WorkspaceBillingCardProps) {
   const router = useRouter();
   const [loadingPlanKey, setLoadingPlanKey] = useState<CheckoutPlanKey | null>(null);
   const [portalLoading, setPortalLoading] = useState(false);
@@ -145,7 +146,9 @@ export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, t
           </span>
           <div>
             <h3 className="text-xl font-bold text-ink">Plan och betalning</h3>
-            <p className="mt-1 text-sm leading-6 text-ink-muted">Starta abonnemanget via Stripes säkra betalningssida.</p>
+            <p className="mt-1 text-sm leading-6 text-ink-muted">{billingDisabled
+              ? (locale === "en" ? "This test workspace has a non-billed plan. Subscription purchases, upgrades and billing portal access are disabled." : "Testarbetsytans plan är avgiftsfri. Abonnemangsköp, uppgraderingar och Stripes betalportal är avstängda.")
+              : "Starta abonnemanget via Stripes säkra betalningssida."}</p>
           </div>
         </div>
         <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${hasActivePlan ? "bg-[#eef5ff] text-[#087754]" : "bg-surface-subtle text-ink-muted"}`}>
@@ -192,7 +195,7 @@ export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, t
           <button
             type="button"
             onClick={openBillingPortal}
-            disabled={portalLoading || loadingPlanKey !== null}
+            disabled={billingDisabled || portalLoading || loadingPlanKey !== null}
             className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control border border-[#1469d8] bg-surface px-5 py-3 text-sm font-semibold text-brand transition hover:bg-[#eef5ff] focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
             {portalLoading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CreditCard className="h-4 w-4" aria-hidden="true" />}
@@ -223,7 +226,7 @@ export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, t
                   key={plan.key}
                   type="button"
                   onClick={() => startCheckout(plan.key)}
-                  disabled={!plan.configured || loadingPlanKey !== null}
+                  disabled={billingDisabled || !plan.configured || loadingPlanKey !== null}
                   className={`rounded-card border p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55 ${isPreferred ? "border-[#1469d8] bg-[#eef5ff]" : "border-line bg-surface-subtle hover:border-line-strong"}`}
                 >
                   <span className="flex items-start justify-between gap-3">
@@ -272,7 +275,7 @@ export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, t
             <button
               type="button"
               onClick={() => setUpgradeConfirmationOpen(true)}
-              disabled={loadingPlanKey !== null}
+              disabled={billingDisabled || loadingPlanKey !== null}
               className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control bg-brand-deep px-5 py-3 text-sm font-semibold !text-white transition hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
             >
               <CreditCard className="h-4 w-4" aria-hidden="true" />
@@ -286,7 +289,7 @@ export function WorkspaceBillingCard({ billing, canManage, checkoutConfigured, t
                 <button
                   type="button"
                   onClick={upgradeToProfessional}
-                  disabled={loadingPlanKey !== null}
+                  disabled={billingDisabled || loadingPlanKey !== null}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand-deep px-5 py-3 text-sm font-semibold !text-white transition hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {loadingPlanKey === "professional" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CreditCard className="h-4 w-4" aria-hidden="true" />}

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ processWorker: vi.fn() }));
+const mocks = vi.hoisted(() => ({ processWorker: vi.fn(), notices: vi.fn() }));
+vi.mock("@/lib/quote-request-notifications", () => ({ processQuoteNotifications: mocks.notices }));
 
 vi.mock("@/lib/marketplace-auto-worker", () => ({
   DEFAULT_MARKETPLACE_WAVE2_DELAY_MS: 6 * 60 * 60 * 1000,
@@ -20,6 +21,7 @@ function request(secret = "cron-secret") {
 describe("Marketplace Auto Worker cron route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.notices.mockResolvedValue({ ok: true, processed: 0 });
     process.env.CRON_SECRET = "cron-secret";
     process.env.PRODUCTION_SCHEDULER_SECRET = "qstash-secret";
     process.env.MARKETPLACE_AUTO_WORKER_ENABLED = "true";
@@ -35,8 +37,17 @@ describe("Marketplace Auto Worker cron route", () => {
     process.env = { ...originalEnv };
   });
 
+  it("reports notification problems without replaying provider invitations", async () => {
+    mocks.notices.mockResolvedValueOnce({ ok: false, processed: 1 });
+    const response = await GET(request());
+    expect(response.status).toBe(207);
+    expect(mocks.processWorker).toHaveBeenCalledTimes(1);
+    expect(mocks.notices).toHaveBeenCalledTimes(1);
+  });
+
   it("requires an authorized scheduler secret, including when both server secrets are missing", async () => {
     expect((await GET(request("wrong"))).status).toBe(401);
+    expect(mocks.notices).not.toHaveBeenCalled();
     expect(mocks.processWorker).not.toHaveBeenCalled();
 
     delete process.env.CRON_SECRET;

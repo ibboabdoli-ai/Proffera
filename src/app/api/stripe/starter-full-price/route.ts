@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { isAndroidEmbeddedRequest, unavailableInAndroidApp } from "@/lib/android-embedded-subscriptions";
 import { canManageWorkspaceMembers, getUserWorkspaceAccess } from "@/lib/workspace-access";
 import { acceptMariaStarterFullPrice } from "@/lib/maria-starter-full-price";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  if (isAndroidEmbeddedRequest(request.headers)) return unavailableInAndroidApp();
   const origin = request.headers.get("origin");
   if (!origin || origin !== new URL(request.url).origin) {
     return NextResponse.json({ error: "Ogiltig begäran." }, { status: 403 });

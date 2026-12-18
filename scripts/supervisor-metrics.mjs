@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * A1 observation only. No orchestration imports, writes, retries or model calls.
+ * A1 observation only. No writes, retries or model calls.
  *
+ * Tasks:   node scripts/supervisor-metrics.mjs --tasks (read-only Proffera #548 snapshot)
  * Offline: node scripts/supervisor-metrics.mjs --input evidence.json
  * Live:    node scripts/supervisor-metrics.mjs --runs 36761809827,36622937789 [--logs]
  *          [--repository owner/repo]
@@ -402,9 +403,14 @@ export function collectEvidence({repository = "ibboabdoli-ai/Proffera", runIds, 
   return evidence;
 }
 
-function main(args) {
+async function main(args) {
+  if (args.length === 1 && args[0] === "--tasks") {
+    const { taskReport } = await import("./supervisor-task-report.mjs");
+    console.log(taskReport(githubRead));
+    return;
+  }
   if (args.length === 1 && args[0] === "--help") {
-    console.log("Usage: supervisor-metrics.mjs --input evidence.json | --runs id,id [--repository owner/repo] [--logs]\nEvidence/output schema version: 1. Explicit runs only; unknowns and nulls are not zeros.");
+    console.log("Usage: supervisor-metrics.mjs --tasks | --input evidence.json | --runs id,id [--repository owner/repo] [--logs]\nEvidence/output schema version: 1. Explicit runs only; unknowns and nulls are not zeros.");
     return;
   }
   const options = {};
@@ -425,6 +431,6 @@ function main(args) {
   console.log(JSON.stringify(aggregateMetrics(evidence), null, 2));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { main(process.argv.slice(2)); }
+  try { await main(process.argv.slice(2)); }
   catch { console.error("Metrics collection failed: invalid input or unavailable evidence. No writes performed."); process.exitCode = 1; }
 }

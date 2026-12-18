@@ -170,7 +170,7 @@ describe("safe company directory auto publication contract", () => {
     expect(publication).toContain("!confidence.officialFactsReady || !officialFactsFresh");
     expect(publication).toContain("confidence.score < 95");
     expect(publication).toContain("Boolean(row.deregistration_date)");
-    expect(publication).toContain("Boolean(row.advertising_blocked)");
+    expect(publication).toContain("row.advertising_blocked !== false");
     expect(publication).toContain("jsonArray(row.ongoing_procedures).length > 0");
     expect(publication).toContain("queue.state = 'failed'");
     expect(publication).toContain('scb.status !== "saved"');
@@ -207,6 +207,7 @@ describe("safe company directory auto publication contract", () => {
       await expect(publishCompanyDirectoryProfileIfSafe(PROFILE_ID)).resolves.toEqual({
         ok: false,
         code: "not_ready",
+        ...(status === "disabled" ? { waitingForScb: true } : {}),
       });
       expect(sql).toHaveBeenCalledTimes(1);
     },

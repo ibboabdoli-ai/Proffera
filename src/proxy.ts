@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { resolveAdminArea } from "./lib/admin-navigation";
+import { isAndroidEmbeddedRequest, isSubscriptionSalesPage } from "./lib/android-embedded-subscriptions";
 import { isMariaPaymentStandalonePath, MARIA_PAYMENT_SHELL_HEADER } from "./lib/maria-payment-standalone";
 import { resolvePublicRequestLocale } from "./lib/public-locale";
 import { resolvePublicCustomDomain } from "./lib/public-site-domain-routing";
@@ -198,6 +199,15 @@ export async function proxy(request: NextRequest) {
 
   if (!isPublicPageRouteAllowedForHost(host, pathname)) {
     return notFound(requestId);
+  }
+
+  if (isPlatformHost(host) && isSubscriptionSalesPage(pathname) && isAndroidEmbeddedRequest(request.headers)) {
+    const login = new URL("/logga-in", request.url);
+    if (pathname.startsWith("/en/")) login.searchParams.set("lang", "en");
+    const response = redirectWithRequestId(login, requestId);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.append("Vary", "User-Agent, X-Requested-With");
+    return response;
   }
 
   // Direct demo HTML keeps its own noindex response, while the branded root

@@ -92,6 +92,92 @@ jobs:
             ' <<< "$payload" >/dev/null
           }
 
+          primary_coderabbit_not_dismissed() {
+            jq -e --arg sha "$head_sha" '
+              if type != "array" then false
+              else
+                [.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha
+                  and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+                | if any(.[]; (.id | type) != "number" or .id <= 0
+                      or (.submitted_at | type) != "string"
+                      or (.submitted_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") | not))
+                    then false
+                    else (sort_by(.submitted_at, .id) | last | .state) != "DISMISSED"
+                  end
+              end
+            ' <<< "$1" >/dev/null
+          }
+
+          # Freeze only the provider evidence used by a successful primary
+          # decision. A withdrawn or changed result requires a fresh evaluation.
+          primary_coderabbit_snapshot() {
+            local route="$1" reviews="$2" inline="$3" comments="$4"
+            jq -cen --arg route "$route" --arg sha "$head_sha" --arg marker "$coderabbit_marker" \
+              --argjson reviews "$reviews" --argjson inline "$inline" --argjson comments "$comments" '
+                if ($route != "approval" and $route != "clean-comment")
+                   or ($reviews | type) != "array" or ($inline | type) != "array" or ($comments | type) != "array"
+                then error("incomplete primary review evidence")
+                else {
+                  reviews: ($reviews | map(select(.user.login == "coderabbitai[bot]" and .commit_id == $sha
+                    and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.id)),
+                  "inline": ($inline | map(select(.user.login == "coderabbitai[bot]"
+                    and (.original_commit_id // .commit_id) == $sha)) | sort_by(.id)),
+                  comments: (if $route != "clean-comment" then [] else $comments | map(select(
+                    .user.login == "coderabbitai[bot]" or
+                    (.user.login == "github-actions[bot]" and (.body // "") == ($marker + "\n@coderabbitai review"))
+                  )) | sort_by(.id) end)
+                } end
+              '
+          }
+
+          primary_coderabbit_still_valid() {
+            local reviews inline comments='[]' snapshot
+            [ -n "${primary_review_snapshot:-}" ] || return 1
+            reviews="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')" || return 1
+            inline="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')" || return 1
+            if [ "$primary_review_route" = "clean-comment" ]; then
+              comments="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')" || return 1
+            fi
+            snapshot="$(primary_coderabbit_snapshot "$primary_review_route" "$reviews" "$inline" "$comments")" || return 1
+            [ "$snapshot" = "$primary_review_snapshot" ]
+          }
+
+          # Bind the fallback to the trusted request and the provider evidence
+          # admitted earlier. If either receipt is unavailable or changes, wait
+          # for a fresh evaluation rather than keeping stale merge permission.
+          reviewforge_quota_receipt_snapshot() {
+            jq -ce --arg request_marker "$coderabbit_marker" --arg request_time "$coderabbit_request_time" \
+              --arg quota_time "$reviewforge_quota_time" --arg sha "$head_sha" '
+                def receipt: {id, created_at, updated_at, body};
+                def valid_timestamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
+                def valid_receipt: (.id | type == "number" and . > 0) and
+                  (.created_at | valid_timestamp) and (.updated_at | valid_timestamp) and (.body | type == "string");
+                if type != "array" or ($request_time | valid_timestamp | not) or ($quota_time | valid_timestamp | not)
+                then error("incomplete CodeRabbit quota evidence")
+                else
+                  [ .[] | select(.user.login == "github-actions[bot]" and
+                      (.body // "") == ($request_marker + "\n@coderabbitai review")) | receipt ] as $requests
+                  | [ .[] | select(.user.login == "coderabbitai[bot]" and (.created_at // "") >= $request_time)
+                      | receipt ] as $replies
+                  | if all($requests[]; valid_receipt) and all($replies[]; valid_receipt)
+                      and any($requests[]; .created_at == $request_time)
+                      and any($replies[]; .created_at == $quota_time and
+                        (.body | split("\n") | map(rtrimstr("\r")) | index("<!-- CodeRabbit quota exact-head: " + $sha + " -->") != null))
+                    then {requests: ($requests | sort_by(.id)), replies: ($replies | sort_by(.id))}
+                    else error("missing exact-head CodeRabbit quota receipt")
+                    end
+                end
+              ' <<< "$1"
+          }
+
+          reviewforge_quota_receipt_still_valid() {
+            local comments snapshot
+            [ -n "${reviewforge_quota_receipt:-}" ] || return 1
+            comments="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')" || return 1
+            snapshot="$(reviewforge_quota_receipt_snapshot "$comments")" || return 1
+            [ "$snapshot" = "$reviewforge_quota_receipt" ]
+          }
+
           if [ "$EVENT_NAME" = "issue_comment" ] && [ "$EVENT_ISSUE_IS_PR" != "true" ]; then
             refuse "Issue comment event is not attached to a pull request."
           fi
@@ -370,7 +456,7 @@ jobs:
             summary "### AI review gate"
             summary "- Required: yes"
             summary "- Reason: $ai_review_reason"
-            summary "- Codex fallback eligible: $fallback_eligible"
+            summary "- ReviewForge fallback eligible: $fallback_eligible"
             summary "- needs-ai-review label: $has_review_route"
 
             if [ "$has_review_route" != "yes" ]; then
@@ -378,10 +464,13 @@ jobs:
             fi
 
             reviews_json="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+            if ! primary_coderabbit_not_dismissed "$reviews_json"; then
+              refuse "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+            fi
             current_reviews="$(jq -c --arg sha "$head_sha" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$reviews_json")"
             latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$current_reviews")"
             latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$current_reviews")"
-            terminal_count="$(jq -r '[.[] | select(.state == "APPROVED" or .state == "COMMENTED")] | length' <<< "$current_reviews")"
+            terminal_count="$(jq -r '[.[] | select(.state == "APPROVED")] | length' <<< "$current_reviews")"
 
             comments_json="$(gh api --paginate "repos/$REPOSITORY/issues/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')"
             coderabbit_marker="<!-- proffera-coderabbit-final-review-request:${head_sha} -->"
@@ -430,8 +519,10 @@ jobs:
               if [ -z "$latest_approval" ] || [[ ! "$latest_approval" > "$latest_changes" ]]; then
                 refuse "Refused: CodeRabbit changes remain requested on the current PR head; Codex fallback can never clear them."
               fi
+              primary_review_route=approval
               summary "- Current-head CodeRabbit decision: APPROVED after latest change request"
             elif [ "$terminal_count" -gt 0 ]; then
+              primary_review_route=approval
               summary "- Current-head CodeRabbit decision: non-blocking review completed"
             elif [ "$clean_final_comment_count" -gt 0 ]; then
               guard_head_sha="$(gh api "repos/$REPOSITORY/pulls/$pr_number" --jq '.head.sha')"
@@ -440,6 +531,9 @@ jobs:
               fi
 
               guard_reviews_json="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+              if ! primary_coderabbit_not_dismissed "$guard_reviews_json"; then
+                refuse "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+              fi
               guard_current_reviews="$(jq -c --arg sha "$head_sha" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$guard_reviews_json")"
               guard_latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
               guard_latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$guard_current_reviews")"
@@ -447,6 +541,7 @@ jobs:
                 refuse "Refused: CodeRabbit changes were recorded before clean-comment automerge acceptance; clean comments cannot clear them."
               fi
 
+              primary_review_route=clean-comment
               summary "- Current-head CodeRabbit decision: clean exact-head completion comment"
             else
               # A missing CodeRabbit review is never authorization by itself.
@@ -486,7 +581,7 @@ jobs:
               if [ -n "$reviewforge_quota_time" ] && [ "$fallback_eligible" = "true" ]; then
                 reviewforge_fallback_reviews="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
                 reviewforge_marker="<!-- reviewforge-fallback-approval:$head_sha -->"
-                reviewforge_approval_count="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg request_time "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" '
+                reviewforge_approval_count="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg request_time "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" --arg file_count "$file_count" '
               [
                 .[]
                 | select(.user.login == "reviewforge-ibbo-dev[bot]")
@@ -497,9 +592,8 @@ jobs:
               | sort_by(.submitted_at // "", .id // 0)
               | (last // {})
               | if .state == "APPROVED"
-                  and ((.body // "") | startswith($marker + "\n"))
-                  and ((.body // "") | contains("Full review coverage:"))
-                  and ((.body // "") | test("(^|\\n)0 actionable finding\\(s\\)\\."))
+                  and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
+                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging."))
                 then 1 else 0 end
             ' <<< "$reviewforge_fallback_reviews")"
                 reviewforge_inline_count="$(jq -r --arg sha "$head_sha" --arg request_time "$coderabbit_request_time" '
@@ -511,6 +605,9 @@ jobs:
                   ] | length
                 ' <<< "$coderabbit_inline_json")"
                 if [ "$reviewforge_approval_count" -gt 0 ] && [ "$reviewforge_inline_count" -eq 0 ]; then
+                  if ! reviewforge_quota_receipt="$(reviewforge_quota_receipt_snapshot "$comments_json")"; then
+                    refuse "Refused: authenticated exact-head CodeRabbit quota receipt is incomplete."
+                  fi
                   reviewforge_fallback_used=yes
                   summary "- ReviewForge fallback: clean exact-head bot approval following verified CodeRabbit quota limit"
                 elif [ "$reviewforge_inline_count" -gt 0 ]; then
@@ -521,6 +618,10 @@ jobs:
               if [ "$reviewforge_fallback_used" != "yes" ]; then
                 refuse "Refused: no authenticated exact-current-head CodeRabbit quota and full-coverage ReviewForge approval; timeout, skip, outage or clean Codex are not merge permission."
               fi # ReviewForge quota-only fallback guard
+            fi
+            if [ -n "${primary_review_route:-}" ]; then
+              primary_review_snapshot="$(primary_coderabbit_snapshot "$primary_review_route" "$reviews_json" "$coderabbit_inline_json" "$comments_json")" \
+                || refuse "Refused: current CodeRabbit evidence could not be recorded."
             fi
           else
             summary "### AI review gate"
@@ -620,6 +721,9 @@ jobs:
 
           if [ "$needs_ai_review" = "true" ]; then
             final_reviews_json="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
+            if ! primary_coderabbit_not_dismissed "$final_reviews_json"; then
+              refuse "Refused: current-head CodeRabbit formal decision is dismissed or unavailable."
+            fi
             final_current_reviews="$(jq -c --arg sha "$head_sha" '[.[] | select(.user.login == "coderabbitai[bot]" and .commit_id == $sha)]' <<< "$final_reviews_json")"
             final_latest_changes="$(jq -r '[.[] | select(.state == "CHANGES_REQUESTED") | .submitted_at] | max // empty' <<< "$final_current_reviews")"
             final_latest_approval="$(jq -r '[.[] | select(.state == "APPROVED") | .submitted_at] | max // empty' <<< "$final_current_reviews")"
@@ -658,7 +762,7 @@ jobs:
             final_bot_reviews="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/reviews?per_page=100" --jq '.[]' | jq -s '.')"
             final_bot_inline="$(gh api --paginate "repos/$REPOSITORY/pulls/$pr_number/comments?per_page=100" --jq '.[]' | jq -s '.')"
             reviewforge_marker="<!-- reviewforge-fallback-approval:$head_sha -->"
-            final_bot_approvals="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg requested "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" '
+            final_bot_approvals="$(jq -r --arg sha "$head_sha" --arg marker "$reviewforge_marker" --arg requested "$coderabbit_request_time" --arg quota_time "$reviewforge_quota_time" --arg file_count "$file_count" '
               [
                 .[]
                 | select(.user.login == "reviewforge-ibbo-dev[bot]")
@@ -669,9 +773,8 @@ jobs:
               | sort_by(.submitted_at // "", .id // 0)
               | (last // {})
               | if .state == "APPROVED"
-                  and ((.body // "") | startswith($marker + "\n"))
-                  and ((.body // "") | contains("Full review coverage:"))
-                  and ((.body // "") | test("(^|\\n)0 actionable finding\\(s\\)\\."))
+                  and ((.body // "") | split("\n") | .[0] == $marker and .[1] == ("<!-- reviewforge-full-coverage:" + $sha + ":" + $file_count + " -->"))
+                  and ((.body // "") | endswith("\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging."))
                 then 1 else 0 end
             ' <<< "$final_bot_reviews")"
             final_bot_findings="$(jq -r --arg sha "$head_sha" --arg requested "$coderabbit_request_time" '
@@ -688,12 +791,23 @@ jobs:
             summary "- ReviewForge exact-head fallback approval revalidated before merge"
           fi
 
-          # Applies to CodeRabbit, Codex and ReviewForge routes alike.
+          # Applies to the CodeRabbit and ReviewForge routes alike.
           # Missing/malformed evidence and >100 threads fail closed.
           if ! review_threads_resolved; then
             refuse "Refused: unresolved review threads, incomplete thread pagination, or unavailable review-thread evidence."
           fi
           summary "- All PR review threads resolved and response complete immediately before merge"
+
+          if [ "$needs_ai_review" = "true" ] && [ "${reviewforge_fallback_used:-no}" != "yes" ]; then
+            if ! primary_coderabbit_still_valid; then
+              refuse "Refused: primary exact-head CodeRabbit evidence changed, disappeared, or could not be read before merge."
+            fi
+            summary "- Primary exact-head CodeRabbit evidence revalidated immediately before merge"
+          fi
+
+          if [ "${reviewforge_fallback_used:-no}" = "yes" ] && ! reviewforge_quota_receipt_still_valid; then
+            refuse "Refused: exact-head CodeRabbit quota evidence changed, disappeared, or could not be read before merge."
+          fi
 
           merge_output="$(gh pr merge "$pr_number" --repo "$REPOSITORY" --squash --delete-branch --match-head-commit "$head_sha" 2>&1)"
 

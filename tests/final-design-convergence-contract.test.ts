@@ -51,8 +51,8 @@ describe("final Proffera design convergence", () => {
     const industries = source("src/components/marketing/marketing-industries.tsx");
     const demo = source("src/components/marketing/marketing-demo.tsx");
 
-    expect(css).toContain("#0a2e63");
-    expect(css).toContain("#1469d8");
+    expect(css).toContain("#071e2e");
+    expect(css).toContain("#f7ce7d");
     expect(css).toContain(".editorialList");
     expect(css).toContain(".valueList");
     expect(css).not.toContain("linear-gradient");
@@ -72,7 +72,7 @@ describe("final Proffera design convergence", () => {
 
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Illustration: Rörfixarna AB"');
-    expect(html).toContain('src="/images/service-categories/vvs.webp"');
+    expect(html).toContain('src="/marketplace/vvs.webp"');
     expect(html).toContain("<img");
     expect(results).toContain("illustration={!trustedCardMedia}");
     expect(results).toContain("serviceSlug={result.matchedServiceSlug}");

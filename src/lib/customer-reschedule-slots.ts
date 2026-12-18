@@ -8,6 +8,7 @@ import { getMariaBookingReadiness } from "@/lib/maria-booking-runtime";
 
 import { parseLocalDateTime, resolveBookingTimeZone, validatePublicBookingPolicy } from "@/lib/public-booking-policy";
 import { verifyCustomerCalendarToken } from "@/lib/customer-calendar";
+import { getReviewBookingSlots } from "@/lib/play-review-booking-state";
 
 const connectionString = resolveDatabaseUrl();
 
@@ -44,8 +45,9 @@ export function getUpcomingRescheduleDays(timeZone: string, count = 7): Reschedu
 }
 
 export async function getAvailableRescheduleSlots(token: string, bookingId: string, selectedDate: string): Promise<RescheduleSlot[]> {
-  const payload = verifyCustomerCalendarToken(token);
+  const payload = verifyCustomerCalendarToken(token, "booking-management");
   if (!payload || !connectionString || !/^[0-9a-f-]{36}$/i.test(bookingId) || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) return [];
+  if (payload.reviewBookingId) return payload.reviewBookingId === bookingId ? getReviewBookingSlots(selectedDate) : [];
 
   const sql = neon(connectionString);
   const rows = await sql`

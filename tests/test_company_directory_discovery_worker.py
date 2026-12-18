@@ -68,6 +68,12 @@ class CompanyDirectoryDiscoveryWorkerTests(unittest.TestCase):
         self.assertEqual(MODULE.normalize_scb_org("5561234567"), "")
         self.assertEqual(MODULE.normalize_scb_org("175561234567"), "")
 
+    def test_no_truncation_or_letter_removal_in_identifiers(self):
+        self.assertEqual(MODULE.normalize_scb_org("16x5561234567"), "")
+        self.assertEqual(MODULE.normalize_sni("43.210"), "43210")
+        self.assertEqual(MODULE.normalize_sni("43x210"), "")
+        self.assertEqual(MODULE.normalize_sni("432109"), "")
+
     def test_mapping_extracts_official_identity_sni_pilot_location_and_form(self):
         record = {
             "organisationsidentitet": {"identitetsbeteckning": "556123-4567"},
@@ -229,7 +235,9 @@ class CompanyDirectoryDiscoveryWorkerTests(unittest.TestCase):
 
     def test_ingest_payload_carries_structured_primary_sni_and_rolling_compatibility_ids(self):
         candidates = [{"organizationNumber": "5561234567", "primarySniCode": "81210"}]
-        with patch.object(MODULE, "api_request", return_value={"ok": True}) as request:
+        receipt = {"ok": True, "final": True, "received": 1, "queued": 0, "accepted": 0,
+                   "acceptedTotal": 1, "fingerprint": "a" * 64}
+        with patch.object(MODULE, "api_request", return_value=receipt) as request:
             MODULE.post_candidates(
                 "https://example.invalid/ingest",
                 "secret",
@@ -242,6 +250,36 @@ class CompanyDirectoryDiscoveryWorkerTests(unittest.TestCase):
         payload = request.call_args.args[3]
         self.assertEqual(payload["candidates"], candidates)
         self.assertEqual(payload["organizationNumbers"], ["5561234567"])
+
+
+    def test_numeric_municipalities_prioritize_suburbs_but_not_unrelated_fields(self):
+        for code in ("0180", "181", 180, "0181"):
+            self.assertTrue(MODULE.facts_from_mapping({"Kommun": code, "PostOrt": "Bromma"})[2])
+        self.assertFalse(MODULE.facts_from_mapping({"PostOrt": "0180", "Kommun": "0380"})[2])
+
+    def test_unusable_input_cannot_complete_a_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "scb.zip"
+            for bad in ["x;y;z", "PeOrgNr;Ng1;PostOrt", "PeOrgNr;Ng1;PostOrt;JurForm\n165561234567;81210"]:
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("scb_bulkfil.txt", bad)
+                with self.assertRaises(RuntimeError):
+                    MODULE.collect_candidates(path)
+        with patch.object(MODULE, "api_request") as post:
+            with self.assertRaises(RuntimeError):
+                MODULE.post_candidates("url", "secret", "source", "a" * 64, [], 0)
+            post.assert_not_called()
+
+    def test_skipped_or_partial_receipt_stops_before_final_batch(self):
+        for ack in ({"ok": True, "skipped": True}, {"ok": True}, {"ok": True, "received": 0}):
+            with patch.object(MODULE, "POST_BATCH_SIZE", 1), patch.object(MODULE, "api_request", return_value=ack) as post:
+                with self.assertRaises(RuntimeError):
+                    MODULE.post_candidates("url", "secret", "source", "a" * 64, [
+                        {"organizationNumber": "5561234567", "primarySniCode": "81210"},
+                        {"organizationNumber": "5561234568", "primarySniCode": "81210"},
+                    ], 2)
+                self.assertEqual(post.call_count, 1)
+                self.assertFalse(post.call_args.args[3]["final"])
 
 
 if __name__ == "__main__":

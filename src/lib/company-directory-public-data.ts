@@ -232,6 +232,7 @@ async function getPublishedDirectoryContact(business: PublicDirectoryBusiness) {
           end
         ) = 0
         and published_scb.source_payload_hash <> ''
+        and published_scb.organization_number = regexp_replace(company_directory_profiles.organization_number, '[^0-9]', '', 'g')
         and published_scb.last_synced_at >= now() - interval '7 days'
         and published_scb.last_synced_at >= company_directory_profiles.last_synced_at
         and published_scb.provenance #>> '{comparisonSnapshot,profileUpdatedToken}' = company_directory_profiles.updated_at::text
@@ -242,6 +243,8 @@ async function getPublishedDirectoryContact(business: PublicDirectoryBusiness) {
         and jsonb_array_length(published_scb.workplaces) = 1
         and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'addressLine'), '') is not null
         and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'postalCode'), '') is not null
+        and btrim(published_scb.workplaces #>> '{0,visitingAddress,postalCode}') ~ '^[1-9][0-9]{2}[[:space:]]?[0-9]{2}$'
+        and btrim(published_scb.workplaces #>> '{0,visitingAddress,addressLine}') !~* '^(box|postbox|p[.]?[[:space:]]*o[.]?[[:space:]]*box)([[:space:]]|[0-9]|$)'
         and nullif(btrim(published_scb.workplaces->0->'visitingAddress'->>'city'), '') is not null
         and nullif(btrim(published_scb.workplaces->0->>'municipality'), '') is not null
         and (
@@ -365,6 +368,8 @@ async function getSafeClaimedDirectoryFallback(slug: string): Promise<PublicDire
       contact_plan.plan_key as contact_plan_key,
       contact_plan.status as contact_plan_status,
       contact_plan.current_period_end as contact_plan_current_period_end,
+      published_logo.public_url as logo_url,
+      published_logo.attribution as logo_attribution,
       media.public_url as media_url,
       media.media_kind,
       media.attribution,
@@ -403,9 +408,19 @@ async function getSafeClaimedDirectoryFallback(slug: string): Promise<PublicDire
       select public_url, media_kind, attribution, is_actual_business_media
       from company_directory_media
       where profile_id = profile.id and publication_status = 'published'
-      order by is_primary desc, is_actual_business_media desc, created_at desc
+        and nullif(trim(public_url), '') is not null
+      order by is_actual_business_media desc, (media_kind = 'logo') asc, is_primary desc, created_at desc
       limit 1
     ) media on true
+    left join lateral (
+      select public_url, attribution
+      from company_directory_media
+      where profile_id = profile.id and publication_status = 'published'
+        and is_actual_business_media = true and media_kind = 'logo'
+        and nullif(trim(public_url), '') is not null
+      order by is_primary desc, created_at desc
+      limit 1
+    ) published_logo on true
     where profile.public_slug = ${normalized}
       and profile.publication_status = 'claimed'
       and profile.claimed_workspace_id is not null
@@ -551,6 +566,10 @@ async function getSafeClaimedDirectoryFallback(slug: string): Promise<PublicDire
     lastCheckedAt: row.official_facts_last_synced_at
       ? new Date(String(row.official_facts_last_synced_at)).toISOString()
       : "",
+    publishedLogo: row.logo_url ? {
+      url: String(row.logo_url),
+      attribution: String(row.logo_attribution ?? ""),
+    } : null,
     media: row.media_url ? {
       url: String(row.media_url),
       kind: String(row.media_kind ?? ""),

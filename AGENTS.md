@@ -110,11 +110,11 @@ External AI review is an adversarial gate, not the primary developer.
 - Prefer the graph-owning Builder to apply verified fixes.
 - Do not blindly run autofix on workflow, auth/RBAC, tenant-isolation, database/schema, payment, webhook, deployment, secret or other high-risk paths.
 - For `.github/workflows/**`, use external review as review-only unless an explicitly authorized writer can safely apply the patch.
-- The optional local CodeRabbit CLI pass described above is development feedback only; PR-hosted CodeRabbit/Codex review remains the authoritative external delivery gate.
-- CodeRabbit remains the primary provider for risk-routed final PR review. Medium-risk PRs may use the configured availability fallback after machine-observed CodeRabbit failure or the bounded response window. High-risk PRs remain CodeRabbit-only during the normal review window, but exact-head Codex fallback may become eligible only after machine-observed CodeRabbit unavailability following the exact-head request or after the bounded high-risk provider timeout.
-- Codex fallback evidence must be bound to the current head through an exact-head request marker, an unchanged PR head, and a fresh Codex result recorded after that marker. Stale reactions or reviews from an older head never satisfy the gate.
-- A current-head CodeRabbit `CHANGES_REQUESTED` decision is always blocking. Codex can never override it; only a later current-head CodeRabbit `APPROVED` decision may clear that state.
-- Workflow, auth/RBAC, tenant/workspace, database/migration, payment, privacy/Directory, package/lockfile, environment/secret, and deployment-sensitive paths remain CodeRabbit-primary and CodeRabbit-only during the normal review window. After the exact-head CodeRabbit request, machine-observed provider unavailability or the bounded high-risk timeout may enable exact-head Codex fallback; if neither provider produces an acceptable exact-head result, CI must fail closed.
+- The optional local CodeRabbit CLI pass described above is development feedback only; PR-hosted CodeRabbit review remains the primary external delivery gate.
+- CodeRabbit remains the primary provider for risk-routed final PR review. Only eligible, non-sensitive PRs can use ReviewForge fallback, and only after an authenticated CodeRabbit quota response explicitly correlates to the exact current head.
+- ReviewForge fallback requires its authenticated independent full-coverage approval for the same unchanged head, after the quota response, with zero findings. Silence, skips, outages, timeouts, clean Codex results and green tests cannot satisfy the review gate.
+- A current-head CodeRabbit `CHANGES_REQUESTED` decision is always blocking. ReviewForge can never override it; only a later current-head CodeRabbit `APPROVED` decision may clear that state.
+- Workflow, auth/RBAC, tenant/workspace, database/migration, payment, privacy/Directory, package/lockfile, environment/secret, and deployment-sensitive paths stay CodeRabbit-only. If no qualifying exact-head review exists, CI fails closed.
 - Re-enter final review only after the valid findings have been batched and locally validated.
 
 ### Baseline refresh without restart

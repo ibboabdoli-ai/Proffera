@@ -65,13 +65,13 @@ describe("Directory SearchCard canonical media", () => {
           id: "photo",
           slug: "photo",
           companyName: "Photo AB",
-          profile: profile("photo", {
+          profile: { ...profile("photo", {
             url: "https://example.com/business-photo.jpg",
             role: "business_photo",
             source: "proffera",
             kind: "photo",
             attribution: "",
-          }),
+          }), logoUrl: "https://example.com/brand.png" },
         },
         {
           ...baseResult,
@@ -138,6 +138,11 @@ describe("Directory SearchCard canonical media", () => {
 
     expect(photoCard).toContain('data-search-card-media="true"');
     expect(photoCard).toContain('src="https://example.com/business-photo.jpg"');
+    expect(photoCard).toContain('src="https://example.com/brand.png"');
+    expect(photoCard).not.toContain('Illustrationsbild');
+    expect(logoCard).toContain('src="/marketplace/maleri.webp"');
+    expect(logoCard).toContain('Illustrationsbild');
+    expect(logoCard?.match(/src="https:\/\/example.com\/business-logo.png"/g)).toHaveLength(1);
     expect(logoCard).toContain('data-search-card-media="true"');
     expect(logoCard).toContain('src="https://example.com/business-logo.png"');
 

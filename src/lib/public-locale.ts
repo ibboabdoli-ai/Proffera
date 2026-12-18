@@ -1,4 +1,5 @@
 import { mainNav } from "./site";
+import { isSubscriptionSalesPage } from "./android-embedded-subscriptions";
 
 export type PublicLocale = "sv" | "en";
 
@@ -98,8 +99,9 @@ export function getPublicLocale(pathname: string | null | undefined): PublicLoca
   return pathname === "/en" || pathname?.startsWith("/en/") ? "en" : "sv";
 }
 
-export function getPublicNavigation(locale: PublicLocale) {
-  return locale === "en" ? englishMainNav : mainNav;
+export function getPublicNavigation(locale: PublicLocale, consumptionOnly = false) {
+  const items = locale === "en" ? englishMainNav : mainNav;
+  return consumptionOnly ? items.filter((item) => !isSubscriptionSalesPage(item.href)) : items;
 }
 
 export function getLocalizedRoute(swedishPath: string, locale: PublicLocale) {

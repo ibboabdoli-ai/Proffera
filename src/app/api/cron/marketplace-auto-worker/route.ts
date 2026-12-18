@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { processQuoteNotifications } from "@/lib/quote-request-notifications";
 import { runMarketplaceAutoWorkerTrigger } from "@/lib/marketplace-auto-worker-trigger";
 
 export const dynamic = "force-dynamic";
@@ -26,10 +27,12 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await runMarketplaceAutoWorkerTrigger({
-      baseUrl: new URL(request.url).origin,
-    });
-    return NextResponse.json(result, { status: result.ok ? 200 : 503 });
+    const [result, notices] = await Promise.all([
+      runMarketplaceAutoWorkerTrigger({ baseUrl: new URL(request.url).origin }),
+      processQuoteNotifications(),
+    ]);
+    // Do not replay invitation waves just because an independent receipt failed.
+    return NextResponse.json({ ...result, notices }, { status: result.ok ? (notices.ok ? 200 : 207) : 503 });
   } catch (error) {
     console.error("Marketplace Auto Worker cron failed", error);
     return NextResponse.json({ ok: false, error: "worker_failed" }, { status: 500 });

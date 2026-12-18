@@ -120,6 +120,8 @@ type ContextRow = {
   logo_url?: unknown;
   hero_image_url?: unknown;
   featured_media_url?: unknown;
+  directory_logo_url?: unknown;
+  directory_logo_attribution?: unknown;
   directory_media_url?: unknown;
   directory_media_kind?: unknown;
   directory_media_attribution?: unknown;
@@ -223,6 +225,8 @@ async function hydrateSearchCards(
           coalesce(experience.logo_url, '') as logo_url,
           coalesce(experience.hero_image_url, '') as hero_image_url,
           coalesce(featured_media.public_url, '') as featured_media_url,
+          published_logo.public_url as directory_logo_url,
+          published_logo.attribution as directory_logo_attribution,
           coalesce(directory_media.public_url, '') as directory_media_url,
           coalesce(directory_media.media_kind, '') as directory_media_kind,
           coalesce(directory_media.attribution, '') as directory_media_attribution,
@@ -249,9 +253,19 @@ async function hydrateSearchCards(
           from company_directory_media media
           where media.profile_id = profile.id
             and media.publication_status = 'published'
-          order by media.is_primary desc, media.is_actual_business_media desc, media.created_at desc
+            and nullif(trim(media.public_url), '') is not null
+          order by media.is_actual_business_media desc, (media.media_kind = 'logo') asc, media.is_primary desc, media.created_at desc
           limit 1
         ) directory_media on true
+        left join lateral (
+          select public_url, attribution
+          from company_directory_media
+          where profile_id = profile.id and publication_status = 'published'
+            and is_actual_business_media = true and media_kind = 'logo'
+            and nullif(trim(public_url), '') is not null
+          order by is_primary desc, created_at desc
+          limit 1
+        ) published_logo on true
         where profile.is_active = true
           and profile.privacy_blocked = false
       `,
@@ -366,6 +380,10 @@ async function hydrateSearchCards(
             city: result.city,
             municipality: result.municipality,
           },
+          publishedLogo: text(context.directory_logo_url) ? {
+            url: text(context.directory_logo_url),
+            attribution: text(context.directory_logo_attribution),
+          } : null,
           media: directoryMediaUrl
             ? {
                 url: directoryMediaUrl,
@@ -402,11 +420,7 @@ async function hydrateSearchCards(
           : null,
       });
 
-      const projected = projectBusinessProfileSearchCard(resolved);
-      cards.set(result.id, {
-        ...projected,
-        logoUrl: ownerBound ? text(context.logo_url) : projected.logoUrl,
-      });
+      cards.set(result.id, projectBusinessProfileSearchCard(resolved));
     }
 
     return cards;

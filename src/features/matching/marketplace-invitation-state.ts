@@ -66,6 +66,14 @@ export async function getMarketplaceInvitationSummaries(quoteRequestIds: string[
       end as blocking
     from marketplace_quote_invitations
     where quote_request_id = any(string_to_array(${quoteRequestIdCsv}, ',')::uuid[])
+      -- A pause between reservation and provider claim can strand a sending
+      -- lease. Once reclaimable, it must occupy neither a wave slot nor a
+      -- profile/email in the automatic plan. Keep all claimed attempts counted.
+      and not (
+        status = 'sending' and updated_at <= now() - interval '5 minutes'
+        and dispatch_token is not null and provider_claimed_at is null
+        and sent_at is null and provider_message_id = ''
+      )
     order by quote_request_id, created_at, id
   `;
 

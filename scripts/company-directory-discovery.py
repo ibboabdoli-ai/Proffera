@@ -65,6 +65,8 @@ LOCATION_KEY_MARKERS = (
     "addresslocality",
 )
 PILOT_LOCATIONS = {"stockholm", "sodertalje", "södertälje"}
+PILOT_MUNICIPALITY_CODES = {"180", "181", "0180", "0181"}
+MUNICIPALITY_KEYS = {"kommun", "kommunkod", "municipality", "municipalitycode", "sätekommun", "satekommun"}
 
 # Official SCB JurForm values used by the first directory rollout.
 # 49: Övriga aktiebolag, 31: Handelsbolag/kommanditbolag,
@@ -91,11 +93,8 @@ def normalize_org(value: Any) -> str:
 
 def normalize_scb_org(value: Any) -> str:
     """SCB PeOrgNr is represented as country prefix 16 + 10-digit Swedish org number."""
-    digits = re.sub(r"\D", "", str(value or ""))
-    if len(digits) != 12 or not digits.startswith("16"):
-        return ""
-    organization_number = digits[2:]
-    return organization_number if len(organization_number) == 10 else ""
+    match = re.fullmatch(r"16-?([0-9]{6})-?([0-9]{4})", str(value or "").strip())
+    return "".join(match.groups()) if match else ""
 
 
 def normalize_text(value: Any) -> str:
@@ -103,8 +102,8 @@ def normalize_text(value: Any) -> str:
 
 
 def normalize_sni(value: Any) -> str:
-    digits = re.sub(r"\D", "", str(value or ""))
-    return digits[:5] if len(digits) >= 4 else ""
+    code = str(value or "").strip()
+    return code.replace(".", "") if re.fullmatch(r"[0-9]{2}\.?[0-9]{2,3}", code) else ""
 
 
 def normalize_legal_form_code(value: Any) -> str:
@@ -130,7 +129,7 @@ def supported_sni(value: Any) -> bool:
 
 def pilot_location(value: Any) -> bool:
     normalized = normalize_text(value)
-    folded = normalized.replace("ö", "o")
+    folded = normalized.replace("ö", "o").replace("ä", "a")
     return normalized in PILOT_LOCATIONS or folded in PILOT_LOCATIONS
 
 
@@ -149,7 +148,8 @@ def is_allowed_source_url(raw: str) -> bool:
     except ValueError:
         return False
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (host == ALLOWED_HOST or host.endswith(f".{ALLOWED_HOST}"))
+    return (parsed.scheme == "https" and parsed.username is None and parsed.password is None
+            and (host == ALLOWED_HOST or host.endswith(f".{ALLOWED_HOST}")))
 
 
 def is_allowed_scb_bulk_url(raw: str) -> bool:
@@ -210,7 +210,7 @@ def _official_head(url: str) -> tuple[str, int]:
         return final_url, content_length
 
 
-def _download_range(url: str, start: int, end: int) -> bytes:
+def _download_range(url: str, start: int, end: int, total_size: int) -> bytes:
     expected = end - start + 1
     last_error: Exception | None = None
     for _attempt in range(1, RANGE_RETRIES + 1):
@@ -228,7 +228,9 @@ def _download_range(url: str, start: int, end: int) -> bytes:
                 final_url = response.geturl()
                 if not is_allowed_scb_bulk_url(final_url):
                     raise RuntimeError("Official bulk range request redirected away from the official SCB HVD ZIP")
-                payload = response.read()
+                if response.headers.get("Content-Range") != f"bytes {start}-{end}/{total_size}":
+                    raise RuntimeError("Official bulk returned the wrong range")
+                payload = response.read(expected + 1)
             if len(payload) != expected:
                 raise RuntimeError(
                     f"Official bulk range {start}-{end} was truncated: {len(payload)} of {expected} bytes"
@@ -253,7 +255,7 @@ def download_to_temp(url: str) -> tuple[Path, str]:
         with path.open("wb") as output:
             for start in range(0, total_size, RANGE_SEGMENT_BYTES):
                 end = min(total_size - 1, start + RANGE_SEGMENT_BYTES - 1)
-                chunk = _download_range(final_url, start, end)
+                chunk = _download_range(final_url, start, end, total_size)
                 output.write(chunk)
                 digest.update(chunk)
 
@@ -316,6 +318,9 @@ def facts_from_mapping(record: dict[str, Any]) -> tuple[set[str], set[str], bool
                             legal_form_priority,
                             LEGAL_FORM_PRIORITY.get(code, UNKNOWN_LEGAL_FORM_PRIORITY),
                         )
+                if normalized_key in MUNICIPALITY_KEYS:
+                    if any(s.strip() in PILOT_MUNICIPALITY_CODES for s in scalar_values(nested)):
+                        has_pilot_location = True
                 if any(marker in normalized_key for marker in LOCATION_KEY_MARKERS):
                     if any(pilot_location(scalar) for scalar in scalar_values(nested)):
                         has_pilot_location = True
@@ -372,8 +377,18 @@ def iter_csv_records(stream: io.BufferedReader) -> Iterator[dict[str, Any]]:
     sample = text.read(8192)
     text.seek(0)
     reader = csv.DictReader(text, dialect=sniff_csv_dialect(sample))
+    fields = [normalize_key(key) for key in reader.fieldnames or []]
+    if not fields or len(set(fields)) != len(fields):
+        raise RuntimeError("Missing or duplicate bulk columns")
+    if set(fields) & SCB_ORG_KEYS:
+        if not {"ng1", "jurform"}.issubset(fields) or not ({"postort"} | MUNICIPALITY_KEYS).intersection(fields):
+            raise RuntimeError("Official SCB file lacks activity, legal form or location columns")
+    elif not set(fields).intersection(ORG_KEYS):
+        raise RuntimeError("Bulk table lacks a supported organization identity column")
     for row in reader:
-        yield {str(key): value for key, value in row.items() if key is not None}
+        if None in row or None in row.values():
+            raise RuntimeError("Bulk row does not match the column count")
+        yield row
 
 
 def element_to_mapping(element: ET.Element) -> dict[str, Any]:
@@ -525,6 +540,7 @@ def collect_candidates(
             select organization_number, primary_sni_code
             from candidate_facts
             where supported_sni = 1
+              and substr(organization_number, 3, 1) >= '2'
               and primary_sni_code <> ''
               and primary_sni_conflict = 0
               and legal_form_priority < ?
@@ -577,8 +593,8 @@ def post_candidates(
     discovered_count: int,
 ) -> None:
     chunks = [candidates[index:index + POST_BATCH_SIZE] for index in range(0, len(candidates), POST_BATCH_SIZE)]
-    if not chunks:
-        chunks = [[]]
+    if not chunks or discovered_count < len(candidates):
+        raise RuntimeError("Refusing to finalize an empty or inconsistent discovery snapshot")
     for index, chunk in enumerate(chunks):
         payload = {
             "provider": DEFAULT_PROVIDER,
@@ -590,11 +606,19 @@ def post_candidates(
             "candidates": chunk,
             "discoveredCount": discovered_count,
             "acceptedCount": len(candidates),
+            "offset": index * POST_BATCH_SIZE,
             "final": index == len(chunks) - 1,
         }
         result = api_request(ingest_url, secret, "POST", payload)
-        if not result.get("ok"):
-            raise RuntimeError(f"Discovery ingest rejected batch {index + 1}: {result}")
+        queued = result.get("queued")
+        if (result.get("ok") is not True or result.get("skipped")
+                or result.get("received") != len(chunk)
+                or type(queued) is not int or not 0 <= queued <= len(chunk)
+                or result.get("accepted") != queued
+                or result.get("acceptedTotal") != len(candidates)
+                or result.get("fingerprint") != fingerprint
+                or result.get("final") is not payload["final"]):
+            raise RuntimeError(f"Missing or inconsistent receipt for discovery batch {index + 1}")
 
 
 def main() -> int:
@@ -611,14 +635,19 @@ def main() -> int:
     args = parser.parse_args()
 
     probe = api_request(args.ingest_url, args.secret)
-    if not probe.get("enabled"):
-        print("Automatic company discovery is disabled; exiting before bulk download.")
-        return 0
+    if probe.get("ok") is not True or probe.get("enabled") is not True:
+        raise RuntimeError("Discovery disabled or unavailable before download")
 
     nationwide_bucket, nationwide_bucket_count = resolve_nationwide_rollout(
         args.nationwide_buckets,
         args.nationwide_bucket,
     )
+    # Advance only after successful scan days. A failed or missed day occupies no slot.
+    if args.nationwide_bucket is None:
+        completed_days = probe.get("completedDays")
+        if type(completed_days) is not int or completed_days < 0:
+            raise RuntimeError("Discovery rollout position is unavailable")
+        nationwide_bucket = completed_days % nationwide_bucket_count
     source_url = resolve_bulk_url(args.bulk_url)
     archive_path, fingerprint = download_to_temp(source_url)
     try:
@@ -633,7 +662,11 @@ def main() -> int:
     print(f"Official SCB records scanned: {records_seen}")
     print(f"Nationwide rollout bucket: {nationwide_bucket + 1}/{nationwide_bucket_count}")
     print(f"Pilot + staged nationwide primary-supported-SNI + supported-form candidates: {len(candidates)}")
-    post_candidates(args.ingest_url, args.secret, source_url, fingerprint, candidates, records_seen)
+    # Repeated downloads of the same ZIP on different days can cover different partitions.
+    day = datetime.now(timezone.utc).date().isoformat()
+    snapshot_key = f"{fingerprint}:{day}:{nationwide_bucket_count}:{nationwide_bucket}"
+    post_candidates(args.ingest_url, args.secret, source_url,
+                    hashlib.sha256(snapshot_key.encode()).hexdigest(), candidates, records_seen)
     return 0
 
 

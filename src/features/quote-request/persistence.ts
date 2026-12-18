@@ -18,7 +18,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function buildReferenceId() {
   const timestamp = Date.now().toString(36).toUpperCase();
-  const randomPart = Math.random().toString(36).slice(2, 7).toUpperCase();
+  const randomPart = Math.random().toString(36).slice(2, 7).padEnd(5, "0").toUpperCase();
   return `PRO-${timestamp}-${randomPart}`;
 }
 

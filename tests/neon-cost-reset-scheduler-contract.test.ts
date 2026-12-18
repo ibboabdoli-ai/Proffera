@@ -85,16 +85,17 @@ function childRequest(url: string, secret?: string) {
 }
 
 describe("Neon cost-reset scheduler contract", () => {
-  it("keeps repository-owned Directory discovery manual-only during pre-launch", () => {
+  it("keeps repository-owned Directory discovery scheduled only with explicit enablement", () => {
     const discovery = read(".github/workflows/company-directory-automation.yml");
     const triggers = workflowTriggers(discovery);
 
     expect(triggers).toHaveProperty("workflow_dispatch");
     expect(triggers).not.toHaveProperty("push");
-    expect(triggers).not.toHaveProperty("schedule");
-    expect(workflowCronExpressions(discovery)).toEqual([]);
+    expect(triggers).toHaveProperty("schedule");
+    expect(workflowCronExpressions(discovery)).toEqual(["8 */6 * * *", "31 3 * * *"]);
+    expect(discovery).toContain("github.event_name == 'workflow_dispatch' || vars.PROFFERA_DIRECTORY_DISCOVERY_SCHEDULE_ENABLED == 'true'");
     expect(discovery).toContain("Discover official company candidates");
-    expect(discovery).toContain('reason="manual-or-discovery-code-change"');
+    expect(discovery).toContain('reason="manual"');
     expect(discovery).toContain('reason="daily-safety-scan"');
   });
 

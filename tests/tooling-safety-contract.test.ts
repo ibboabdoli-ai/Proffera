@@ -36,7 +36,7 @@ function ciReviewGateShellBlock() {
   const gateStart = ci.indexOf("  e2e_public_smoke:\n");
   const marker = '          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then';
   const start = ci.indexOf(marker, gateStart);
-  const refusalMarker = '          if [ "$fallback_eligible" = "true" ]; then\n            echo "Refused: no acceptable CodeRabbit or Codex fallback decision was recorded for the current head within the gate window."';
+  const refusalMarker = '          echo "Refused: no acceptable exact-head review decision within the gate window."';
   const refusal = ci.indexOf(refusalMarker, start);
   const exitIndex = ci.indexOf("          exit 1", refusal);
   expect(gateStart).toBeGreaterThanOrEqual(0);
@@ -44,8 +44,15 @@ function ciReviewGateShellBlock() {
   expect(refusal).toBeGreaterThan(start);
   expect(exitIndex).toBeGreaterThan(refusal);
 
-  return ci
-    .slice(start, exitIndex + "          exit 1".length)
+  const helpers = ["primary_coderabbit_not_dismissed", "reviewforge_quota_receipt_snapshot"].map((name) => {
+    const begin = ci.indexOf(`          ${name}() {`, gateStart);
+    const close = ci.indexOf("\n          }\n", begin);
+    expect(begin).toBeGreaterThan(gateStart);
+    expect(close).toBeGreaterThan(begin);
+    return ci.slice(begin, close + "\n          }".length);
+  });
+  return [...helpers, ci.slice(start, exitIndex + "          exit 1".length)]
+    .join("\n")
     .split("\n")
     .map((line) => line.startsWith("          ") ? line.slice(10) : line)
     .join("\n");
@@ -72,6 +79,7 @@ function runCiReviewFixture(fixture: CiReviewFixture) {
   const dir = mkdtempSync(join(tmpdir(), "proffera-ci-review-"));
   const fakeGh = join(dir, "gh");
   const fakeSleep = join(dir, "sleep");
+  const fakeSeq = join(dir, "seq");
   const script = join(dir, "review-gate.sh");
   const stateFile = join(dir, "reviews-count");
   const headStateFile = join(dir, "head-count");
@@ -132,6 +140,7 @@ fi
 printf 'unexpected gh invocation: %s\\n' "$args" >&2
 exit 91
 `, { mode: 0o755 });
+  writeFileSync(fakeSeq, "#!/usr/bin/env bash\nprintf '%s\\n' 1 2 3\n", { mode: 0o755 });
   writeFileSync(fakeSleep, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
   writeFileSync(script, `#!/usr/bin/env bash
 set -euo pipefail
@@ -174,6 +183,7 @@ function codeRabbitRequestComments() {
       user: { login: "github-actions[bot]" },
       body: `<!-- proffera-coderabbit-final-review-request:${reviewHead} -->\n@coderabbitai review`,
       created_at: "2026-08-31T10:00:00Z",
+      updated_at: "2026-08-31T10:00:00Z",
     },
   ];
 }
@@ -382,7 +392,7 @@ describe("tooling safety contract", () => {
     expect(gate).not.toContain("clean_summary_count");
     expect(gate).not.toContain("coderabbit_review_completion_time");
     expect(gate).toContain('terminal_count="$(jq -r');
-    expect(gate).toContain('select(.state == "APPROVED" or .state == "COMMENTED")');
+    expect(gate).toContain('select(.state == "APPROVED")');
 
     const malformedHeadSha = runCiReviewFixture({
       changedFiles: ".github/workflows/ci.yml",
@@ -446,7 +456,7 @@ describe("tooling safety contract", () => {
       }],
       failOnPost: true,
     });
-    expect(completedReviewWithoutSummary.status).toBe(0);
+    expect(completedReviewWithoutSummary.status).toBe(1);
 
     const commentedReviewWithInlineFinding = runCiReviewFixture({
       changedFiles: ".github/workflows/ci.yml",
@@ -496,9 +506,10 @@ describe("tooling safety contract", () => {
       changedFiles: ".github/workflows/ci.yml",
       comments: codeRabbitRequestComments(),
       firstReviews: [{
+        id: 7001,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
-        state: "COMMENTED",
+        state: "APPROVED",
         submitted_at: "2026-08-31T10:02:00Z",
       }],
       inlineComments: [{
@@ -515,9 +526,10 @@ describe("tooling safety contract", () => {
       changedFiles: ".github/workflows/ci.yml",
       comments: codeRabbitRequestComments(),
       firstReviews: [{
+        id: 7001,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
-        state: "COMMENTED",
+        state: "APPROVED",
         submitted_at: "2026-08-31T10:02:00Z",
       }],
       inlineComments: [{
@@ -534,9 +546,10 @@ describe("tooling safety contract", () => {
       changedFiles: ".github/workflows/ci.yml",
       comments: codeRabbitRequestComments(),
       firstReviews: [{
+        id: 7001,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
-        state: "COMMENTED",
+        state: "APPROVED",
         submitted_at: "2026-08-31T10:03:00Z",
       }],
       failOnPost: true,
@@ -683,6 +696,7 @@ describe("tooling safety contract", () => {
       changedFiles: ".github/workflows/ci.yml",
       comments: [...codeRabbitRequestComments(), cleanCodeRabbitFinalComment()],
       firstReviews: [{
+        id: 7002,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
         state: "CHANGES_REQUESTED",
@@ -698,6 +712,7 @@ describe("tooling safety contract", () => {
       comments: [...codeRabbitRequestComments(), cleanCodeRabbitFinalComment()],
       firstReviews: [],
       laterReviews: [{
+        id: 7002,
         user: { login: "coderabbitai[bot]" },
         commit_id: reviewHead,
         state: "CHANGES_REQUESTED",
@@ -709,274 +724,92 @@ describe("tooling safety contract", () => {
     expect(`${reviewRace.stdout}${reviewRace.stderr}`).toContain("CodeRabbit changes were recorded before clean-comment acceptance");
   }, 120000);
 
-  it("rejects stale Codex evidence and blocking current-head review findings", () => {
-    const staleReaction = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: fallbackComments(),
-      reactions: [{
-        user: { login: "chatgpt-codex-connector[bot]" },
-        content: "+1",
-        created_at: "2026-08-31T10:01:30Z",
-      }],
-      failOnPost: true,
-    });
-    expect(staleReaction.status).toBe(1);
-    expect(`${staleReaction.stdout}${staleReaction.stderr}`).toContain("Codex fallback has not recorded a clean current-head result yet.");
+  it("treats a genuine timeout or a clean Codex review as non-authorizing", () => {
+    for (const comments of [[], codeRabbitRequestComments(), fallbackComments(), timeoutFallbackComments(), [...fallbackComments(), cleanCodexComment()]]) {
+      const result = runCiReviewFixture({ changedFiles: largeSafeChange(), comments, reactions: cleanCodexReaction(), failOnPost: true });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("Refused: no acceptable exact-head review decision within the gate window.");
+    }
+  }, 30000);
 
-    const staleApproval = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: fallbackComments(),
-      firstReviews: [{
-        user: { login: "chatgpt-codex-connector[bot]" },
-        commit_id: reviewHead,
-        state: "APPROVED",
-        submitted_at: "2026-08-31T10:01:30Z",
-      }],
-      failOnPost: true,
-    });
-    expect(staleApproval.status).toBe(1);
+  function quotaComments() {
+    return [...codeRabbitRequestComments(), {
+      id: 11,
+      updated_at: "2026-08-31T10:01:00Z",
+      user: { login: "coderabbitai[bot]" },
+      body: [codeRabbitInvocationMarker, "<summary>Action not completed</summary>", "Review rate limited.", "<!-- CodeRabbit quota exact-head: " + reviewHead + " -->"].join("\n"),
+      created_at: "2026-08-31T10:01:00Z",
+    }];
+  }
 
-    const inlineFinding = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: fallbackComments(),
-      reactions: cleanCodexReaction(),
-      inlineComments: [{
-        user: { login: "chatgpt-codex-connector[bot]" },
-        commit_id: reviewHead,
-        created_at: "2026-08-31T10:03:00Z",
-      }],
-      failOnPost: true,
-    });
-    expect(inlineFinding.status).toBe(1);
-    expect(`${inlineFinding.stdout}${inlineFinding.stderr}`).toContain("Codex fallback posted current-head review findings");
+  function reviewForge(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 20,
+      user: { login: "reviewforge-ibbo-dev[bot]" },
+      commit_id: reviewHead,
+      state: "APPROVED",
+      submitted_at: "2026-08-31T10:03:00Z",
+      body: "<!-- reviewforge-fallback-approval:" + reviewHead + " -->\n<!-- reviewforge-full-coverage:" + reviewHead + ":" + largeSafeChange().split("\n").length + " -->\n## ReviewForge AI review\n\nFull review coverage: " + largeSafeChange().split("\n").length + " eligible file(s); 0 generated or non-code file(s) ignored. Review summary.\n\n0 actionable finding(s). AI suggestions may contain mistakes; verify before merging.",
+      ...overrides,
+    };
+  }
 
-    const codeRabbitChanges = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: fallbackComments(),
-      reactions: cleanCodexReaction(),
-      firstReviews: [{
-        user: { login: "coderabbitai[bot]" },
-        commit_id: reviewHead,
-        state: "CHANGES_REQUESTED",
-        submitted_at: "2026-08-31T10:03:00Z",
-      }],
-      failOnPost: true,
-    });
-    expect(codeRabbitChanges.status).toBe(1);
-    expect(`${codeRabbitChanges.stdout}${codeRabbitChanges.stderr}`).toContain("CodeRabbit changes remain requested for current head");
-  }, 120000);
+  it("requires complete independent exact-head ReviewForge evidence after authenticated quota", () => {
+    const base = { changedFiles: largeSafeChange(), comments: quotaComments(), firstReviews: [reviewForge()], failOnPost: true };
+    const accepted = runCiReviewFixture(base);
+    expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+    expect(accepted.stdout).toContain("after authenticated CodeRabbit quota evidence");
 
-  it("executes bounded high-risk Codex fallback and trusted-request paths", () => {
-    const sensitiveOutage = runCiReviewFixture({
-      changedFiles: `${largeSafeChange()}\nsrc/app/en/privacy/page.tsx\ne2e/package-lock.json`,
-      comments: fallbackComments(),
-      reactions: cleanCodexReaction(),
-      failOnPost: true,
-    });
-    expect(sensitiveOutage.status).toBe(0);
-    expect(`${sensitiveOutage.stdout}${sensitiveOutage.stderr}`).toContain("emergency exact-head Codex fallback is allowed for this high-risk PR");
-    expect(`${sensitiveOutage.stdout}${sensitiveOutage.stderr}`).toContain("Codex fallback completed clean for the current unchanged head");
-
-    const sensitiveTimeout = runCiReviewFixture({
-      changedFiles: `${largeSafeChange()}\nsrc/app/en/privacy/page.tsx`,
-      comments: timeoutFallbackComments(),
-      reactions: cleanCodexReaction(),
-      failOnPost: true,
-    });
-    expect(sensitiveTimeout.status).toBe(0);
-    expect(`${sensitiveTimeout.stdout}${sensitiveTimeout.stderr}`).toContain("CodeRabbit high-risk availability timeout reached");
-    expect(`${sensitiveTimeout.stdout}${sensitiveTimeout.stderr}`).toContain("Codex fallback completed clean for the current unchanged head");
-
-    const missingTrustedRequest = runCiReviewFixture({
-      changedFiles: `${largeSafeChange()}\nsrc/app/en/privacy/page.tsx`,
-      comments: codeRabbitRequestComments(),
-      reactions: cleanCodexReaction(),
-      failOnPost: true,
-    });
-    expect(missingTrustedRequest.status).toBe(1);
-    expect(`${missingTrustedRequest.stdout}${missingTrustedRequest.stderr}`).toContain("Trusted Codex fallback requires an exact-head @codex review request from ibboabdoli-ai");
+    for (const delta of [
+      { comments: fallbackComments() },
+      { firstReviews: [] },
+      { firstReviews: [reviewForge({ user: { login: "untrusted[bot]" } })] },
+      { firstReviews: [reviewForge({ commit_id: "b".repeat(40) })] },
+      { firstReviews: [reviewForge({ submitted_at: "2026-08-31T10:00:30Z" })] },
+      { firstReviews: [reviewForge({ id: 21, state: "DISMISSED" })] },
+      { firstReviews: [reviewForge({ body: reviewForge().body.toString().replace("reviewforge-full-coverage", "reviewforge-partial-coverage") })] },
+      { firstReviews: [reviewForge({ body: reviewForge().body.toString().replace(reviewHead + ":12", reviewHead + ":1") })] },
+      { firstReviews: [reviewForge({ body: reviewForge().body.toString().replace("0 actionable", "1 actionable") })] },
+      { changedFiles: largeSafeChange() + "\nsrc/app/en/privacy/page.tsx", reportedFileCount: 12 },
+      { reportedFileCount: 3001 },
+      { headAfterLoopCheck: "b".repeat(40) },
+      { inlineComments: [{ user: { login: "reviewforge-ibbo-dev[bot]" }, commit_id: reviewHead }] },
+      { laterReviews: [reviewForge({ id: 21, state: "DISMISSED" })] },
+      { laterReviews: [reviewForge(), { user: { login: "coderabbitai[bot]" }, commit_id: reviewHead, state: "CHANGES_REQUESTED", submitted_at: "2026-08-31T10:04:00Z" }] },
+    ]) {
+      const refused = runCiReviewFixture({ ...base, ...delta });
+      expect(refused.status, JSON.stringify(delta) + "\n" + refused.stdout + refused.stderr).toBe(1);
+    }
   }, 60000);
 
-  it("keeps fallback fail-closed for missing decisions and oversized PRs", () => {
-    const sensitiveNoDecision = runCiReviewFixture({
-      changedFiles: `${largeSafeChange()}\nsrc/app/en/privacy/page.tsx`,
-      comments: codeRabbitRequestComments(),
-      failOnPost: true,
-    });
-    expect(sensitiveNoDecision.status).toBe(1);
-    expect(`${sensitiveNoDecision.stdout}${sensitiveNoDecision.stderr}`).toContain("Refused: no acceptable CodeRabbit or Codex fallback decision was recorded for the current head within the gate window.");
-
-    const truncatedLargePr = runCiReviewFixture({
-      changedFiles: "docs/readme.md",
-      reportedFileCount: 3001,
-      comments: fallbackComments(),
-      reactions: cleanCodexReaction(),
-      failOnPost: true,
-    });
-    expect(truncatedLargePr.status).toBe(0);
-    expect(`${truncatedLargePr.stdout}${truncatedLargePr.stderr}`).toContain("exceeds GitHub's 3000-file API limit");
-    expect(`${truncatedLargePr.stdout}${truncatedLargePr.stderr}`).toContain("emergency exact-head Codex fallback is allowed for this high-risk PR");
-  }, 60000);
-
-  it("accepts only fresh exact-head official clean Codex comments", () => {
-    const cleanComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment()],
-      failOnPost: true,
-    });
-    expect(cleanComment.status).toBe(0);
-
-    const delightfulComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment({
-        body: `Codex Review: Didn't find any major issues. Delightful!\n\n**Reviewed commit:** \`${reviewHead.slice(0, 10)}\``,
-      })],
-      failOnPost: true,
-    });
-    expect(delightfulComment.status).toBe(0);
-
-    const untrustedComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment({ user: { login: "untrusted-user" } })],
-      failOnPost: true,
-    });
-    expect(untrustedComment.status).toBe(1);
-
-    const wrongHeadComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment({
-        body: "Codex Review: Didn't find any major issues. Breezy!\n\n**Reviewed commit:** `deadbeef00`",
-      })],
-      failOnPost: true,
-    });
-    expect(wrongHeadComment.status).toBe(1);
-
-    const malformedComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment({
-        body: "Codex Review: Didn't find any major issues. Delightful!\n\n**Reviewed commit:** `not-a-sha`",
-      })],
-      failOnPost: true,
-    });
-    expect(malformedComment.status).toBe(1);
-
-    const preRequestComment = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment({ created_at: "2026-08-31T10:01:30Z" })],
-      failOnPost: true,
-    });
-    expect(preRequestComment.status).toBe(1);
-
-    const inlineFinding = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment()],
-      inlineComments: [{
-        user: { login: "chatgpt-codex-connector[bot]" },
-        commit_id: reviewHead,
-        created_at: "2026-08-31T10:03:00Z",
-      }],
-      failOnPost: true,
-    });
-    expect(inlineFinding.status).toBe(1);
-
-    const codeRabbitChanges = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: [...fallbackComments(), cleanCodexComment()],
-      firstReviews: [{
-        user: { login: "coderabbitai[bot]" },
-        commit_id: reviewHead,
-        state: "CHANGES_REQUESTED",
-        submitted_at: "2026-08-31T10:03:00Z",
-      }],
-      failOnPost: true,
-    });
-    expect(codeRabbitChanges.status).toBe(1);
-  }, 120000);
-
-  it("re-checks CodeRabbit state after Codex fallback and fails closed on equal-timestamp review races", () => {
-    const equalTimestamp = "2026-08-31T10:04:00Z";
-    const result = runCiReviewFixture({
-      changedFiles: largeSafeChange(),
-      comments: fallbackComments(),
-      reactions: cleanCodexReaction(),
-      firstReviews: [],
-      laterReviews: [
-        {
-          user: { login: "coderabbitai[bot]" },
-          commit_id: reviewHead,
-          state: "CHANGES_REQUESTED",
-          submitted_at: equalTimestamp,
-        },
-        {
-          user: { login: "coderabbitai[bot]" },
-          commit_id: reviewHead,
-          state: "APPROVED",
-          submitted_at: equalTimestamp,
-        },
-      ],
-      failOnPost: true,
-    });
-    expect(result.status).toBe(1);
-    expect(`${result.stdout}${result.stderr}`).toContain("CodeRabbit changes were recorded while Codex fallback was running");
+  it("honors formal dismissal on both CI evidence routes, including a changed decision on reread", () => {
+    const dismissed = { id: 21, user: { login: "coderabbitai[bot]" }, commit_id: reviewHead,
+      state: "DISMISSED", submitted_at: "2026-08-31T10:04:00Z" };
+    const primary = { changedFiles: largeSafeChange(), comments: [...codeRabbitRequestComments(), cleanCodeRabbitFinalComment()] };
+    const fallback = { changedFiles: largeSafeChange(), comments: quotaComments(), firstReviews: [reviewForge()] };
+    for (const fixture of [
+      { ...primary, firstReviews: [dismissed] },
+      { ...primary, laterReviews: [dismissed] },
+      { ...fallback, firstReviews: [reviewForge(), dismissed] },
+      { ...fallback, laterReviews: [reviewForge(), dismissed] },
+    ]) {
+      const result = runCiReviewFixture({ ...fixture, failOnPost: true });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("Refused: current-head CodeRabbit formal decision is dismissed or unavailable.");
+    }
   });
 
-  it("keeps Codex fallback availability-only, exact-head, bounded for high-risk, and fail-closed", () => {
-    const ci = source(".github/workflows/ci.yml");
-    const shadow = source(".github/workflows/ci-scope-shadow.yml");
-    const automerge = source(".github/workflows/proffera-automerge.yml");
-    const agents = source("AGENTS.md");
-    const routeStart = ci.indexOf("  route_ai_review:\n");
-    const routeEnd = ci.indexOf("  e2e_public_smoke_run:\n", routeStart);
-    const gateStart = ci.indexOf("  e2e_public_smoke:\n");
-    const routeBlock = ci.slice(routeStart, routeEnd);
-    const gateBlock = ci.slice(gateStart);
-
-    expect(ci).toContain("fallback_eligible=true");
-    expect(ci).toContain("fallback_eligible=false");
-    expect(ci).toContain("proffera-codex-fallback-review-request:${HEAD_SHA}");
-    expect(ci).toContain("@codex review");
-    expect(ci).toContain("chatgpt-codex-connector[bot]");
-    expect(ci).toContain("CodeRabbit changes remain requested for current head; Codex fallback cannot clear them.");
-    expect(ci).toContain("CodeRabbit availability timeout reached; Codex fallback is allowed for this medium-risk PR.");
-    expect(ci).toContain("Machine-observed CodeRabbit availability failure; emergency exact-head Codex fallback is allowed for this high-risk PR.");
-    expect(ci).toContain("CodeRabbit high-risk availability timeout reached; exact-head Codex fallback will be allowed on the next poll.");
-    expect(ci).toContain("src/app/privacy/*|src/app/privacy/**|*/privacy/*");
-    expect(ci).toContain("package-lock.json|pnpm-lock.yaml|yarn.lock|*/package-lock.json|*/pnpm-lock.yaml|*/yarn.lock");
-    expect(ci).toContain("issues/comments/${codex_request_id}/reactions?per_page=100");
-    expect(ci).not.toContain("issues/${PR_NUMBER}/reactions?per_page=100");
-    expect(ci).toContain("Checkout trusted base planner");
-    expect(routeBlock).toContain(".filename, (.previous_filename // empty)");
-    expect(gateBlock).toContain(".filename, (.previous_filename // empty)");
-    expect(routeBlock).toContain("3000-file API limit");
-    expect(gateBlock).toContain("3000-file API limit");
-    expect(gateBlock).toContain('trusted_codex_requester="ibboabdoli-ai"');
-    expect(gateBlock).toContain('select(.user.login == $requester');
-    expect(gateBlock).toContain('contains("@codex review")');
-    expect(gateBlock).toContain("GitHub Actions will not self-request Codex review");
-    expect(gateBlock).not.toContain('codex_response="$(gh api --method POST');
-    expect(ci).toContain("Refused: no acceptable CodeRabbit or Codex fallback decision was recorded for the current head within the gate window.");
-
-    expect(shadow).toContain(".policyVersion >= 2");
-    expect(shadow).toContain("unsupported schema");
-    expect(shadow).toContain("3000-file API limit");
-
-    expect(ci).toContain("fallback_eligible=true");
-    expect(ci).toContain("fallback_eligible=false");
-    expect(ci).toContain("proffera-codex-fallback-review-request:${HEAD_SHA}");
-    expect(ci).toContain("issues/comments/${codex_request_id}/reactions?per_page=100");
-    expect(ci).toContain("CodeRabbit changes remain requested for current head; Codex fallback cannot clear them.");
-    expect(ci).toContain("Final exact-head review is complete for");
-    expect(ci).toContain("I found no issues\\\\.");
-    expect(ci).toContain("src/app/privacy/*|src/app/privacy/**|*/privacy/*");
-    expect(ci).toContain("package-lock.json|pnpm-lock.yaml|yarn.lock|*/package-lock.json|*/pnpm-lock.yaml|*/yarn.lock");
-    expect(automerge).toContain("workflow_run:");
-    expect(automerge).toContain("E2E public smoke");
-
-    expect(agents).toContain("CodeRabbit remains the primary provider for risk-routed final PR review.");
-    expect(agents).toContain("High-risk PRs remain CodeRabbit-only during the normal review window");
-    expect(agents).toContain("exact-head Codex fallback may become eligible only after machine-observed CodeRabbit unavailability following the exact-head request or after the bounded high-risk provider timeout");
-    expect(agents).toContain("Codex can never override it");
-    expect(agents).toContain("remain CodeRabbit-primary and CodeRabbit-only during the normal review window");
-    expect(agents).toContain("if neither provider produces an acceptable exact-head result, CI must fail closed");
+  it("keeps bounded polling and makes timeouts non-authorizing", () => {
+    const gate = ciReviewGateShellBlock();
+    const policy = source("AGENTS.md");
+    expect(gate).toContain("for attempt in $(seq 1 40)");
+    expect(gate).not.toContain('codex_marker=');
+    expect(gate).not.toContain('fallback_active=true');
+    expect(gate).toContain("CodeRabbit quota exact-head:");
+    expect(gate).toContain("reviewforge-full-coverage:");
+    expect(gate).toContain("sensitive path:");
+    expect(gate).toContain("3000-file API limit");
+    expect(policy).toContain("CodeRabbit remains the primary provider for risk-routed final PR review.");
+    expect(policy).toContain("clean Codex results and green tests cannot satisfy the review gate.");
   });
 });
